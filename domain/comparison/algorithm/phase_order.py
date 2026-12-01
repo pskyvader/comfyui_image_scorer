@@ -1,13 +1,14 @@
 """Phase ordering configuration.
 
 The single source of truth for which phases exist, in which order they run,
-and the metadata (labels, colors, descriptions, conditional flags) that
-the frontend uses to render them.  Reorder the PHASES list to change the
-execution order — the list index IS the phase number.
+and the metadata (labels, descriptions, conditional flags) that the
+frontend uses to render them. Reorder the PHASES list to change the
+execution order — the list position sets the displayed phase number.
 """
 
 from __future__ import annotations
 
+import colorsys
 import random
 import time
 from typing import NotRequired, TypedDict, cast
@@ -33,9 +34,21 @@ from ...graph.node_proxy import NodeProxy
 logger: ModuleLogger = get_logger(__name__)
 
 
+FALLBACK_PHASE_NAME = "fallback"
+FALLBACK_COLOR = "#9ca3af"
+PHASE_HUE_SPAN = 275.0
+PHASE_LIGHTNESS = 0.62
+PHASE_SATURATION = 0.78
+
+
+def phase_color(index: int, count: int) -> str:
+    hue = PHASE_HUE_SPAN * index / max(count - 1, 1) / 360.0
+    r, g, b = colorsys.hls_to_rgb(hue, PHASE_LIGHTNESS, PHASE_SATURATION)
+    return f"#{round(r * 255):02x}{round(g * 255):02x}{round(b * 255):02x}"
+
+
 class PhaseMetadata(TypedDict):
     phase_label: str
-    color: str
     description: str
     show_chain_info: bool
     show_mu_sigma: bool
@@ -50,7 +63,6 @@ class CountPhaseMetadata(TypedDict):
     """Count-family entry; the exact-count flags are required here."""
 
     phase_label: str
-    color: str
     description: str
     show_chain_info: bool
     show_mu_sigma: bool
@@ -64,24 +76,21 @@ class CountPhaseMetadata(TypedDict):
 # Each entry contains the phase name and metadata consumed by the frontend.
 PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
     {
-        "phase_label": "Phase 1 / Bootstrap Seed",
-        "color": "#f87171",
+        "phase_label": "Bootstrap Seed",
         "description": "ensures seed images (top {seed_size} by comparisons) reach {seed_target} comparisons each, preferring cross-path opponents with similar scores",
         "show_chain_info": False,
         "show_mu_sigma": False,
         "name": "seed",
     },
     {
-        "phase_label": "Phase 2 / Anchor Insert",
-        "color": "#fb923c",
+        "phase_label": "Anchor Insert",
         "description": "integrates new images with \u2264{insertion_target} comparisons by pairing them with the closest mu (skill) from a different crystal path, preferring different components",
         "show_chain_info": False,
         "show_mu_sigma": False,
         "name": "anchor",
     },
     {
-        "phase_label": "Phase 3 / Only Losers",
-        "color": "#facc15",
+        "phase_label": "Only Losers",
         "description": "pairs two images that never won a comparison, picking the closest-score pair inside the sigma range",
         "show_chain_info": True,
         "show_mu_sigma": False,
@@ -92,8 +101,7 @@ PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
         "name": "only_losers",
     },
     {
-        "phase_label": "Phase 4 / Only Winners",
-        "color": "#4ade80",
+        "phase_label": "Only Winners",
         "description": "pairs two images that never lost a comparison, picking the closest-score pair inside the sigma range",
         "show_chain_info": True,
         "show_mu_sigma": False,
@@ -104,8 +112,7 @@ PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
         "name": "only_winners",
     },
     # {
-    #     "phase_label": "Phase 5 / Mostly Losers",
-    #     "color": "#22d3ee",
+    #     "phase_label": "Mostly Losers",
     #     "description": "compares images with exactly one win against their many losses, picking the widest score gap inside the sigma range",
     #     "show_chain_info": False,
     #     "show_mu_sigma": False,
@@ -116,8 +123,7 @@ PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
     #     "name": "mostly_losers",
     # },
     # {
-    #     "phase_label": "Phase 6 / Mostly Winners",
-    #     "color": "#60a5fa",
+    #     "phase_label": "Mostly Winners",
     #     "description": "compares images with exactly one loss against their many wins, picking the widest score gap inside the sigma range",
     #     "show_chain_info": False,
     #     "show_mu_sigma": False,
@@ -128,8 +134,7 @@ PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
     #     "name": "mostly_winners",
     # },
     {
-        "phase_label": "Phase 7 / Chain Middle",
-        "color": "#c084fc",
+        "phase_label": "Chain Middle",
         "description": "keeps only images that could still be the middle: neither the pile proven better nor the pile proven worse has passed half the set. Each vote uses an image about to be ruled out, so every result eliminates someone for good and the countdown only goes down until one image is left",
         "show_chain_info": True,
         "show_mu_sigma": False,
@@ -137,16 +142,14 @@ PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
         "name": "chain_middle",
     },
     {
-        "phase_label": "Phase 8 / Uncertainty Refine",
-        "color": "#a78bfa",
+        "phase_label": "Uncertainty Refine",
         "description": "reduces uncertainty by comparing images above \u03c3 \u2265 {sigma_threshold} against the closest-mu seed images",
         "show_chain_info": False,
         "show_mu_sigma": True,
         "name": "refine",
     },
     {
-        "phase_label": "Phase 9 / Chain Small",
-        "color": "#818cf8",
+        "phase_label": "Chain Small",
         "description": "pairs extreme nodes of small main chains with long-chain members so every chain grows past the length threshold",
         "show_chain_info": True,
         "show_mu_sigma": False,
@@ -155,7 +158,6 @@ PHASES: tuple[PhaseMetadata | CountPhaseMetadata, ...] = (
     },
     {
         "phase_label": "Fallback",
-        "color": "#9ca3af",
         "description": "last-resort scan for any unseen pair when all heuristics fail",
         "show_chain_info": False,
         "show_mu_sigma": False,
@@ -177,8 +179,19 @@ def get_phase_name(phase_index: int) -> str:
 
 
 def get_phases() -> list[dict[str, object]]:
-    """Return frontend phase metadata."""
-    phases: list[dict[str, object]] = [dict(entry) for entry in PHASES]
+    """Return frontend phase metadata with derived numbers and rainbow colors."""
+    numbered_count = sum(1 for entry in PHASES if entry["name"] != FALLBACK_PHASE_NAME)
+    number = 0
+    phases: list[dict[str, object]] = []
+    for entry in PHASES:
+        phase: dict[str, object] = dict(entry)
+        if entry["name"] == FALLBACK_PHASE_NAME:
+            phase["color"] = FALLBACK_COLOR
+        else:
+            phase["phase_label"] = f"Phase {number + 1} / {entry['phase_label']}"
+            phase["color"] = phase_color(number, numbered_count)
+            number += 1
+        phases.append(phase)
     return phases
 
 

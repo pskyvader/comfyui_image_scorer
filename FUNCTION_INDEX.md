@@ -17,7 +17,7 @@ This is the live file and symbol inventory for `comfyui_image_scorer`. Paths are
 | `AGENTS.md` | Agent rules and engineering constraints. |
 | `README.md` | Module purpose, goals, functionality, usage, and general architecture. |
 | `FUNCTION_INDEX.md` | This current structure and symbol inventory. |
-| `REORGANIZATION_PLAN.md` | Implementation and documentation roadmap. |
+| `TODO.md` | Implementation and documentation roadmap. |
 
 ## Public symbols
 
@@ -62,9 +62,10 @@ are implementation details.
 | `domain/ports/repository.py` | `ComparisonRepository` | Comparison persistence protocol. |
 | `domain/ports/files.py` | `FilePort` | Ranked-file operations protocol: `ranked_root`, `compute_path`, `sync_metadata`, `pop_sync_counters`, `clear_folder_cache`, `prewarm_folder_cache`, `deduplicate_scored`, and `cleanup_orphans`. Generic file IO lives in `core.io.operations` and `core.filesystem.operations`. |
 | `domain/ports/loading.py` | `ModelLoader` | Vision, embedding, and attribute model loader protocol. |
-| `application/services/graph_service.py` | `CrystalGraph` | Application graph facade and proxy factory. |
+| `application/services/graph_service.py` | `CrystalGraph` | Application graph facade and proxy factory. Parameter facade methods persist normalized parameters and query their option/value sets. |
 | `application/services/pairing_processor.py` | `PairingProcessor` | Ranked-file processing, rebuild, metadata sync, and rating replay service. |
 | `application/services/pairing_processor.py` | `PairingProcessor.get_fast_total_count` | Counts candidate images with an application-owned `os.walk`/`Path.resolve` scan of the source tree; no port call. |
+| `application/services/pairing_processor.py` | `PairingProcessor.index_image_parameters` | Flattens companion metadata, parses prompt terms, one model and the weighted `loras` list (or a single flat LoRA) through the vector aliases, and stores them through the parameter port; called only on import and rebuild. |
 | `application/services/pairing_processor.py` | `PairingProcessor.process_next_batch` | Selects one candidate batch with an application-owned `os.walk` and `os.path.getmtime` ordering; each inserted image stores that source file mtime as `added_at`. Candidate reads, writes, and moves use core IO/filesystem operations; ranked-path calls stay on `FilePort`. |
 | `application/services/pairing_processor.py` | `PairingProcessor.process_image_file` | Moves one image and its JSON into the ranked tree; reads, writes, moves, and duplicate-image deletion use core IO/filesystem operations, while ranked-path computation stays on `FilePort`. Only the duplicate size check is read locally. |
 | `application/services/pairing_processor.py` | `PairingProcessor.reorganize_folder_structure` | Detects loose tier files with an application-owned `Path.glob`/`os.listdir`/`Path.is_dir` scan; JSON reads, directory creation, and moves use core IO/filesystem operations, while tier-path computation stays on `FilePort`. |
@@ -95,9 +96,6 @@ are implementation details.
 | `adapters/cli/commands/vectors.py` | `run_all` | Run the full build pipeline. |
 | `adapters/cli/commands/training.py` | `train_model` | Train model from vectors and scores with the configured transform flags, saving the layout width and rule fingerprint beside the model. |
 | `adapters/cli/commands/training.py` | `run_hpo` | Run hyperparameter optimization. |
-| `domain/comparison/constants.py` | `IMAGES_CACHE_TTL` | Image cache time-to-live constant. |
-| `domain/comparison/constants.py` | `MAX_PAIR_CANDIDATES` | Maximum pair candidates for ranking. |
-| `domain/comparison/constants.py` | `MIN_CHAIN_THRESHOLD` | Minimum chain threshold for pair selection. |
 | `domain/analysis/image_analysis.py` | `ImageEntry` | Tuple type for image analysis entries, shaped `(image_path, metadata, category, file_id)`. The key is the image path/id. |
 | `domain/analysis/image_analysis.py` | `ImageAnalysis` | Image metrics, metadata, and batch analysis orchestration class. |
 | `domain/analysis/image_analysis.py` | `process_single_batch` | Process one batch of images through prepare, analyze, and save. |
@@ -142,6 +140,7 @@ are implementation details.
 | `core/filesystem/paths.py` | `training_model` | Path to the training model artifact. |
 | `infrastructure/persistence/database.py` | `get_db_connection` | Open a configured SQLite connection. |
 | `infrastructure/persistence/images_repository.py` | `list_nodes` | Read image rows from SQLite, including the stored `added_at` file mtime used for added-newest/oldest sorting. |
+| `infrastructure/persistence/parameters_repository.py` | `SQLiteParameterRepository` | Upsert shared `parameters`, replace an image's weighted `image_parameters` links, list options and resolve matching filenames for gallery search. |
 | `infrastructure/persistence/comparisons_repository.py` | `add_comparison` | Insert a comparison row into SQLite. |
 | `infrastructure/persistence/comparisons_repository.py` | `add_comparisons_bulk` | Insert many comparison rows in one transaction, returning one id per input row. |
 | `infrastructure/persistence/images_repository.py` | `add_images_bulk` | Insert many image rows in one transaction, preserving each row's `added_at` file mtime. |
@@ -208,7 +207,7 @@ are implementation details.
 | `domain/graph/tests/test_chain_manager.py` | Chain-manager behavior tests, including the transitive better/worse reach counts. |
 | `domain/vectors/__init__.py` | Vector package exports. |
 | `domain/vectors/terms.py` | Prompt and term extraction structures. |
-| `domain/vectors/helpers.py` | Vector helper functions. |
+| `domain/vectors/helpers.py` | Vector helper functions. `flatten_entry` merges `custom_text` fields with top-level keys (top-level wins) and is shared by `get_value_from_entry` and gallery parameter indexing. |
 | `domain/vectors/number_vector.py` | Scalar numeric vector implementations. |
 | `domain/vectors/keypoint_vector.py` | Keypoint vector implementation. |
 | `domain/vectors/position_vector.py` | Position vector implementation. |
@@ -239,7 +238,7 @@ are implementation details.
 | `domain/comparison/constants.py` | Comparison constants. |
 | `domain/comparison/comparison_recorder.py` | Comparison persistence and graph recording port consumer. |
 | `domain/comparison/algorithm/__init__.py` | Ranking algorithm package marker. |
-| `domain/comparison/algorithm/phase_order.py` | Ranking phase metadata, direct phase dispatch, and on-demand selection data preparation. |
+| `domain/comparison/algorithm/phase_order.py` | Ranking phase metadata, direct phase dispatch, and on-demand selection data preparation. `get_phases` derives sequential phase numbers and a red-to-violet palette from the active entries; the fallback entry keeps its gray color. |
 | `domain/comparison/algorithm/history_collapse.py` | Pair canonicalization, sortable timestamp parsing, and the pure history collapse that reduces imported comparisons to a deterministic survivor set. The single owner of all three. |
 | `domain/comparison/algorithm/graph_helpers.py` | Graph-query, candidate-pool, and collapsibility helpers. |
 | `domain/comparison/algorithm/pair_active.py` | `select_exact_count_pair`, `_middle_matching_count`, `_middle_anchor_key`, `_middle_opponent_key`, phase functions | Active pair selection for the ranking phases. Every phase forms candidates, runs the shared `filter_existing_pairs` and `shortlist_by_cascade`, then applies its own selector; only fallback disables the same-path check. `select_exact_count_pair` pairs an anchor with a pool of candidates sharing an exact win/loss count. The middle helpers rank candidates by their nearest pool exit and chain position, then rank opponents by matching-count proximity. Phase functions, in execution order: seed coverage, anchor insert, exact-count families, chain middle (picks the candidate nearest an exit, then takes the closest-skill pair from the cascade shortlist), uncertainty refine, chain small (pairs small-chain extreme nodes with long-chain main members so each chain grows past the length threshold), and fallback. Both pair members come from the supplied candidate nodes. |
@@ -316,10 +315,13 @@ are implementation details.
 | `adapters/server/endpoints/training.py` | Training HTTP endpoints. |
 | `adapters/server/endpoints/build.py` | Build HTTP endpoints. |
 | `adapters/server/endpoints/files.py` | File-management HTTP endpoints. |
-| `adapters/server/endpoints/comparison.py` | Comparison HTTP endpoints. |
-| `adapters/server/endpoints/gallery.py` | Gallery HTTP endpoints. Filtering, search, tag matching, sorting, and pagination are served by `GET /api/gallery/images`, whose `score_type` parameter selects the public, trueskill, or position score form for filtering, sorting, and the returned `score`; the same form drives opponent scores in `GET /api/gallery/history`. The `sort` parameter accepts `score_asc`/`score_desc`, `comparisons_asc`/`comparisons_desc`, and `added_asc`/`added_desc` (stored `added_at` file mtime, newest or oldest added). |
+| `adapters/server/endpoints/comparison.py` | Comparison HTTP endpoints. `POST /api/ranking/skip` keeps the named filename in the recent-images deque and, when `free_filename` is supplied, removes that counterpart so it can be paired immediately. |
+| `adapters/server/endpoints/gallery.py` | Gallery HTTP endpoints. Filtering, search, sorting, and pagination are served by `GET /api/gallery/images`, whose `score_type` parameter selects the public, trueskill, or position score form for filtering, sorting, and the returned `score`; the same form drives opponent scores in `GET /api/gallery/history`. The `sort` parameter accepts `score_asc`/`score_desc`, `comparisons_asc`/`comparisons_desc`, and `added_asc`/`added_desc` (stored `added_at` file mtime, newest or oldest added). A `filters` JSON query parameter carries structured weighted terms, where AND binds tighter than OR and model/LoRA terms are always OR-ed; legacy comma-separated `tags` and `search_mode` still work. `GET /api/gallery/options` supplies model/LoRA/prompt options from the parameter table. |
 | `adapters/server/endpoints/maps.py` | Map HTTP endpoints. |
 | `adapters/server/tests/test_compressed_image.py` | Compressed-image adapter tests. |
+| `adapters/server/tests/test_ranking_skip.py` | Skip-endpoint tests for keeping one filename in the recent cache and freeing its paired filename. |
+| `adapters/server/tests/test_gallery_search.py` | Structured gallery search tests: weighted ranges, AND/OR grouping, forced model OR, the `filters` payload contract and the options endpoint. |
+| `infrastructure/persistence/tests/test_parameters_repository.py` | Parameter upsert, replacement, lookup and option-listing tests. |
 | `adapters/server/tests/__init__.py` | Server test package marker. |
 | `adapters/comfyui/__init__.py` | ComfyUI node exports. |
 | `adapters/comfyui/node_registry.py` | Node registration mappings. |
@@ -358,27 +360,19 @@ are implementation details.
 | `adapters/frontend/gallery/gallery.css` | Gallery page styles. |
 | `adapters/frontend/gallery/gallery.html` | Gallery page markup. |
 | `adapters/frontend/gallery/gallery.js` | Gallery page behavior. A score-type selector (public, trueskill, or position score) drives filtering, sorting, score badges, modal metadata, and history scores, remapping the score filter sliders per form. Reports its selection to the router, which renders the shared Compare Selected control. |
-| `adapters/frontend/maps/maps.css` | Map page styles. |
-| `adapters/frontend/maps/maps.html` | Map page markup. |
-| `adapters/frontend/maps/graph_map/actions.js` | Graph-map actions. |
-| `adapters/frontend/maps/graph_map/backend.js` | Graph-map data access. |
-| `adapters/frontend/maps/graph_map/constants.js` | Graph-map constants. |
-| `adapters/frontend/maps/graph_map/details_panel.js` | Graph-map details panel. |
-| `adapters/frontend/maps/graph_map/dom_cache.js` | Graph-map DOM cache. |
-| `adapters/frontend/maps/graph_map/events.js` | Graph-map event handling. |
-| `adapters/frontend/maps/graph_map/filters.js` | Graph-map filters. |
-| `adapters/frontend/maps/graph_map/hud.js` | Graph-map heads-up display. Reports the node selection to the router. |
-| `adapters/frontend/maps/graph_map/interactions.js` | Graph-map interaction handling. |
-| `adapters/frontend/maps/graph_map/main.js` | Graph-map entry point. |
-| `adapters/frontend/maps/graph_map/persistence.js` | Graph-map view persistence. |
-| `adapters/frontend/maps/graph_map/physics.js` | Graph-map physics. |
-| `adapters/frontend/maps/graph_map/three_renderer.js` | Three.js graph renderer. `_errorElement` is a boolean flag; the WebGL failure notice is appended to the container and left there. |
-| `adapters/frontend/maps/graph_map/tooltip.js` | Graph-map tooltip rendering. |
-| `adapters/frontend/maps/graph_map/utils.js` | Graph-map utilities. |
-| `adapters/frontend/maps/graph_map/webgl_physics.js` | WebGL graph physics. |
+| `adapters/frontend/graph/graph.css` | Graph section styles. |
+| `adapters/frontend/graph/graph.html` | Graph section markup: filters, physics, visibility, toolbar, viewport and stats. |
+| `adapters/frontend/graph/vendor/three.min.js` | Locally vendored Three.js r128 used for batched point/line drawing. |
+| `adapters/frontend/graph/vendor/OrbitControls.js` | Locally vendored OrbitControls 0.128.0 for 2D pan and zoom. |
+| `adapters/frontend/graph/js/constants.js` | Graph defaults, link-type names and `graph3_` storage prefix. |
+| `adapters/frontend/graph/js/data.js` | `GraphModel`: typed-array node/link storage, link classification, filters, radii and rest lengths. |
+| `adapters/frontend/graph/js/physics.js` | `GraphPhysics`: power-curve link springs, one spatial-grid pass combining radius repulsion and optional overlap collisions plus unconditional border push, node forces, integration and per-phase timing. |
+| `adapters/frontend/graph/js/renderer.js` | `GraphRenderer`: Three.js points/line batches, camera culling, visibility alpha, picking and chain highlight. |
+| `adapters/frontend/graph/js/controls.js` | `GraphControls`: control bindings, persistence, filter reads and HUD updates. |
+| `adapters/frontend/graph/js/main.js` | `GraphMapView` class and `window.Sections.chains` registration; selection/Compare Selected bridge. |
 | `adapters/frontend/training/training.html` | Training page markup. |
 | `adapters/frontend/training/training.js` | Training page behavior. Extends `SectionView`. |
-| `adapters/frontend/shared/css/index.css` | Shared frontend styles. Owns the section action and log chrome (`.section-title`, `.action-btn` and its `primary`/`danger` variants, `.log-area`, `.action-row`, `.action-desc`) scoped to the analyze, build, database and training containers, plus the range sliders used by the gallery and map controls. |
+| `adapters/frontend/shared/css/index.css` | Shared frontend styles. Owns the section action and log chrome (`.section-title`, `.action-btn` and its `primary`/`danger` variants, `.log-area`, `.action-row`, `.action-desc`) scoped to the analyze, build, database and training containers, plus the range sliders used by the gallery and graph controls. |
 | `adapters/frontend/shared/html/index.html` | Shared frontend shell markup. Hosts the Compare Selected control, which the router shows only for the gallery and chain-map sections. |
 | `adapters/frontend/shared/js/api.js` | Shared API client. |
 | `adapters/frontend/shared/js/index.js` | Shared frontend bootstrap and SPA router. Owns Compare Selected visibility and the selected count, and delegates the control's click to the current section instance's `compareSelected`. |
@@ -392,7 +386,7 @@ are implementation details.
 |---|---|
 | `infrastructure/__init__.py` | Infrastructure package marker. |
 | `infrastructure/persistence/__init__.py` | Persistence package exports. |
-| `infrastructure/persistence/database.py` | SQLite connection and schema lifecycle. |
+| `infrastructure/persistence/database.py` | SQLite connection and schema lifecycle. Creates `images`, `comparisons`, `parameters` and `image_parameters` with no migration or `ALTER TABLE` code; the database is rebuilt from scratch by the operator. |
 | `infrastructure/persistence/comparisons_repository.py` | Comparison table operations and history cleanup; uses domain comparison helpers for canonicalization and timestamp parsing. |
 | `infrastructure/persistence/cleanup_orphans.py` | Orphaned-file cleanup. |
 | `infrastructure/persistence/deduplicate_scored.py` | Duplicate scored-file cleanup; sorts merged entries through `domain.comparison.algorithm.history_collapse.safe_parse_timestamp`. Cross-stem matching hashes only files whose byte size is shared, since a unique size cannot be a duplicate. |

@@ -6,7 +6,11 @@ concrete return types — no ``Any``. Callers should import from this module.
 
 from __future__ import annotations
 
-from typing import NotRequired, Protocol, TypedDict
+from typing import Literal, NotRequired, Protocol, TypedDict
+
+
+ParameterType = Literal["prompt", "model", "lora"]
+ParameterLink = tuple[str, ParameterType, float]
 
 
 class ImageRow(TypedDict):
@@ -92,6 +96,36 @@ class ImageRepository(Protocol):
     def clear_all_images(self) -> int: ...
 
     def reset_all_image_ratings(self, score: float) -> bool: ...
+
+
+class ParameterRow(TypedDict):
+    id: int
+    name: str
+    type: ParameterType
+
+
+class ImageParameterRow(TypedDict):
+    id_image: str
+    id_parameter: int
+    weight: float
+
+
+class ParameterRepository(Protocol):
+    def set_image_parameters(
+        self, filename: str, parameters: list[ParameterLink]
+    ) -> bool: ...
+
+    def list_parameters(
+        self, parameter_type: ParameterType | None = None, prefix: str = ""
+    ) -> list[ParameterRow]: ...
+
+    def find_images_for_parameter(
+        self,
+        name: str,
+        parameter_type: ParameterType,
+        min_weight: float,
+        max_weight: float,
+    ) -> set[str]: ...
 
 
 class ComparisonRepository(Protocol):

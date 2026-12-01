@@ -21,7 +21,7 @@ Four documents describe this module. Each owns a distinct category; no document 
 | `AGENTS.md` | Permanent engineering constraints, including the documentation ownership rules above. |
 | `README.md` | Module purpose, goals, functionality, usage, and the general architecture diagram. |
 | `FUNCTION_INDEX.md` | Current live file, symbol, ownership, and behavior inventory. Must never describe planned or removed state. |
-| `REORGANIZATION_PLAN.md` | Sequencing, dependencies, acceptance criteria, and current remediation status. |
+| `TODO.md` | Sequencing, dependencies, acceptance criteria, and current remediation status. |
 
 Cross-references may identify the document that owns a fact, but no document may duplicate another document's rules, functionality, inventory, or roadmap status.
 

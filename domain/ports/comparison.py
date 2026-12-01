@@ -32,7 +32,9 @@ class PairingProcessorPort(Protocol):
 
     def process_image_file(
         self, image_path: Path
-    ) -> tuple[bool, str, float | None, str | None, bool, str | None]: ...
+    ) -> tuple[
+        bool, str, float | None, str | None, bool, str | None, dict[str, object] | None
+    ]: ...
 
     def sync_processed_images_from_db(self) -> None: ...
 

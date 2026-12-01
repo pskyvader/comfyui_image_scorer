@@ -17,6 +17,10 @@ from ...domain.ports.repository import (
     ComparisonRepository,
     ImageRow,
     ImageRowForInsert,
+    ParameterLink,
+    ParameterRepository,
+    ParameterRow,
+    ParameterType,
     RatingStateUpdate,
 )
 from ...domain.graph.chain_manager import ChainManager
@@ -42,6 +46,7 @@ class CrystalGraph:
         self,
         image_repo: ImageRepository | None = None,
         comparison_repo: ComparisonRepository | None = None,
+        parameter_repo: ParameterRepository | None = None,
         cache: CacheProvider | None = None,
     ) -> None:
         self._chain: ChainManager = ChainManager()
@@ -51,6 +56,7 @@ class CrystalGraph:
         self._creating_chain_map: bool = False
         self._image_repo = image_repo
         self._comparison_repo = comparison_repo
+        self._parameter_repo = parameter_repo
         self._cache = cache
         self._loaded: bool = False
         # Selection working memory (#49/#50): replaces the former module-level
@@ -461,6 +467,30 @@ class CrystalGraph:
     def update_image_tags(self, filename: str, prompt_tags: str) -> None:
         assert self._image_repo is not None
         self._image_repo.update_image_tags(filename, prompt_tags)
+
+    def set_image_parameters(
+        self, filename: str, parameters: list[ParameterLink]
+    ) -> None:
+        assert self._parameter_repo is not None
+        self._parameter_repo.set_image_parameters(filename, parameters)
+
+    def list_parameters(
+        self, parameter_type: ParameterType | None = None, prefix: str = ""
+    ) -> list[ParameterRow]:
+        assert self._parameter_repo is not None
+        return self._parameter_repo.list_parameters(parameter_type, prefix)
+
+    def find_images_for_parameter(
+        self,
+        name: str,
+        parameter_type: ParameterType,
+        min_weight: float,
+        max_weight: float,
+    ) -> set[str]:
+        assert self._parameter_repo is not None
+        return self._parameter_repo.find_images_for_parameter(
+            name, parameter_type, min_weight, max_weight
+        )
 
     def clear_all_images(self) -> None:
         assert self._image_repo is not None

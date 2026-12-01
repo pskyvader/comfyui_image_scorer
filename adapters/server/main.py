@@ -47,6 +47,7 @@ from ...infrastructure.persistence.images_repository import (
 from ...infrastructure.persistence.comparisons_repository import (
     SQLiteComparisonsRepository,
 )
+from ...infrastructure.persistence.parameters_repository import SQLiteParameterRepository
 from ...infrastructure.persistence.deduplicate_scored import deduplicate_scored
 from ...infrastructure.persistence.cleanup_orphans import cleanup_orphans
 from ...infrastructure.persistence.database import vacuum_database
@@ -77,6 +78,7 @@ comparison_repo = SQLiteComparisonsRepository()
 graph = CrystalGraph(
     image_repo=image_repo,
     comparison_repo=comparison_repo,
+    parameter_repo=SQLiteParameterRepository(),
     cache=InMemoryCache(
         default_ttl=int(config["ranking"]["image_cache_ttl_seconds"])
     ),
@@ -157,7 +159,7 @@ from .endpoints.files import register_files_routes
 SECTION_FRONTENDS = {
     "comparison": Path(__file__).parent.parent / "frontend" / "comparison",
     "gallery": Path(__file__).parent.parent / "frontend" / "gallery",
-    "maps": Path(__file__).parent.parent / "frontend" / "maps",
+    "graph": Path(__file__).parent.parent / "frontend" / "graph",
     "database": Path(__file__).parent.parent / "frontend" / "database",
     "build": Path(__file__).parent.parent / "frontend" / "build",
     "training": Path(__file__).parent.parent / "frontend" / "training",

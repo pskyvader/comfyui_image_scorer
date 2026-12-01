@@ -19,6 +19,7 @@ from ...infrastructure.persistence.comparisons_repository import (
     SQLiteComparisonsRepository,
 )
 from ...infrastructure.persistence.images_repository import SQLiteImagesRepository
+from ...infrastructure.persistence.parameters_repository import SQLiteParameterRepository
 from ...infrastructure.persistence.deduplicate_scored import deduplicate_scored
 from ...infrastructure.persistence.cleanup_orphans import cleanup_orphans
 from ...infrastructure.persistence.file_manager import FileManager
@@ -78,6 +79,7 @@ def build_cli_deps() -> CLIDeps:
     graph = CrystalGraph(
         image_repo=SQLiteImagesRepository(),
         comparison_repo=SQLiteComparisonsRepository(),
+        parameter_repo=SQLiteParameterRepository(),
         cache=InMemoryCache(
             default_ttl=int(config["ranking"]["image_cache_ttl_seconds"])
         ),

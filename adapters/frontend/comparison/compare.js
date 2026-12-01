@@ -145,24 +145,24 @@ class CompareMode {
             background: rgba(0,0,0,0.55);
             backdrop-filter: blur(10px);
             border: 1px solid rgba(240,160,80,0.3);
-            border-radius: 12px;
-            padding: 6px;
-            font-size: 11px;
+            border-radius: 9px;
+            padding: 4px;
+            font-size: 9px;
             font-family: system-ui, sans-serif;
             color: #f0a050;
             font-weight: 700;
             transition: opacity 0.2s, background 0.2s;
             overflow: hidden;
-            width: 82px;
+            width: 46px;
             text-align: center;
         `;
         el.innerHTML = `
-            <div id="undo-thumbs" style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:4px;"></div>
+            <div id="undo-thumbs" style="display:flex;flex-direction:column;align-items:center;gap:2px;margin-bottom:3px;"></div>
             <div style="display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;z-index:1;">
-                <span style="font-size:10px;">↩ UNDO</span>
+                <span style="font-size:9px;">↩ UNDO</span>
                 <span id="undo-timer" style="font-size:9px;color:#888;"></span>
             </div>
-            <div id="undo-progress" style="position:absolute;left:0;bottom:0;height:3px;width:0%;background:#f0a050;border-radius:0 0 12px 12px;transition:none;"></div>
+            <div id="undo-progress" style="position:absolute;left:0;bottom:0;height:2px;width:0%;background:#f0a050;border-radius:0 0 9px 9px;transition:none;"></div>
         `;
         el.onclick = () => this._undoLast();
         document.body.appendChild(el);
@@ -206,7 +206,7 @@ class CompareMode {
 
         const last = this._queue.peekLast();
         const isLeftWinner = last.winnerFilename === last.filenameA;
-        const imgStyle = "width:64px;height:64px;object-fit:cover;border-radius:6px;";
+        const imgStyle = "width:36px;height:36px;object-fit:cover;border-radius:4px;";
         const winnerBorder = "border:2px solid #10b981;box-shadow:0 0 8px rgba(16,185,129,0.5);";
         const loserBorder = "border:1px solid rgba(255,255,255,0.1);opacity:0.5;";
         const leftStyle = imgStyle + (isLeftWinner ? winnerBorder : loserBorder);
@@ -243,7 +243,7 @@ class CompareMode {
         const last = this._queue.peekLast();
         if (this._queue.undoLast()) {
             if (last) {
-                CompareApi.skipImage(last.filenameA);
+                CompareApi.skipImage(last.filenameA, last.filenameB);
             }
             compareLogger.info("Vote undone and skipped");
         }
@@ -310,9 +310,9 @@ class CompareMode {
                 this._hasSubmitted = true;
                 const pair = this.currentPair;
                 if (pair && pair.left && pair.right) {
-                    // Put one of the two images into the exclude cache so this
-                    // pair cannot be formed again.
-                    CompareApi.skipImage(pair.left.filename);
+                    // Keep one image excluded so this pair cannot form again and
+                    // free the other so it can be selected immediately.
+                    CompareApi.skipImage(pair.left.filename, pair.right.filename);
                 }
                 this.loadPair();
             };

@@ -271,6 +271,7 @@ class SQLiteImagesRepository:
 
     def update_image_tags(self, filename: str, prompt_tags: str) -> bool:
         return update_image_tags(filename, prompt_tags)
+
     def clear_all_images(self) -> int:
         return clear_all_images()
 

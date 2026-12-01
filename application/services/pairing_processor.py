@@ -32,6 +32,8 @@ from ...core.io.serialization import (
 )
 from ...core.utilities.concurrency import parallel_for
 from ...core.filesystem.paths import image_root_processed, output_dir
+from ...domain.vectors.helpers import flatten_entry
+from ...domain.vectors.terms import extract_terms
 from ...domain.analysis.trueskill import (
     INITIAL_MEAN,
     INITIAL_UNCERTAINTY,
@@ -44,6 +46,7 @@ from ...domain.ports.repository import (
     ComparisonRow,
     ImageRow,
     ImageRowForInsert,
+    ParameterLink,
     RatingStateUpdate,
 )
 from .graph_service import CrystalGraph
@@ -83,9 +86,100 @@ class PairingProcessor:
     def _extract_prompt_tags(self, data: dict[str, object]) -> str | None:
         return extract_prompt_tags(data)
 
+    def index_image_parameters(
+        self, filename: str, metadata: dict[str, object]
+    ) -> None:
+        """Parse prompt, model and LoRA parameters and store them for one image."""
+
+        flat = flatten_entry(metadata)
+
+        def vector_aliases(name: str, fallback: list[str]) -> list[str]:
+            vectors = cast(list[dict[str, object]], config["vector"]["vectors"])
+            for entry in vectors:
+                if entry.get("name") != name:
+                    continue
+                aliases = entry.get("alias")
+                if isinstance(aliases, list):
+                    return [str(alias) for alias in cast(list[object], aliases)]
+                break
+            return fallback
+
+        def first_value_from(
+            values: dict[str, object], names: list[str]
+        ) -> object | None:
+            for name in names:
+                value = values.get(name)
+                if value is not None and value != "":
+                    return value
+            return None
+
+        def first_value(names: list[str]) -> object | None:
+            return first_value_from(flat, names)
+
+        def weighted_names(value: object, weight: float) -> list[tuple[str, float]]:
+            if isinstance(value, str):
+                return [(value, weight)] if value else []
+            if isinstance(value, list):
+                items = cast(list[object], value)
+                return [(str(item), weight) for item in items if str(item)]
+            if isinstance(value, dict):
+                entries = cast(dict[object, object], value)
+                return [
+                    (str(name), float(entry_weight))
+                    for name, entry_weight in entries.items()
+                    if str(name) and isinstance(entry_weight, (int, float))
+                ]
+            return []
+
+        prompt = extract_prompt_tags(metadata) or ""
+        parameters: list[ParameterLink] = [
+            (term, "prompt", weight)
+            for term, weight, _ in extract_terms(prompt).terms
+        ]
+        model_value = first_value(
+            vector_aliases("model", ["model", "model_name", "model_title"])
+        )
+        parameters.extend(
+            (name, "model", weight)
+            for name, weight in weighted_names(model_value, 1.0)
+        )
+
+        strength = first_value(["lora_weight", "lora_strength"])
+        lora_weight = (
+            float(strength) if isinstance(strength, (int, float)) else 1.0
+        )
+        lora_entries = flat.get("loras")
+        if isinstance(lora_entries, list):
+            lora_links: list[tuple[str, float]] = []
+            for entry in cast(list[object], lora_entries):
+                if not isinstance(entry, dict):
+                    continue
+                values = cast(dict[str, object], entry)
+                name = first_value_from(values, ["name", "lora_name", "lora_title"])
+                if not isinstance(name, str) or not name:
+                    continue
+                entry_weight = values.get("weight")
+                weight = (
+                    float(entry_weight)
+                    if isinstance(entry_weight, (int, float))
+                    else lora_weight
+                )
+                lora_links.append((name, weight))
+        else:
+            lora_links = weighted_names(
+                first_value(
+                    vector_aliases("lora", ["lora", "lora_name", "lora_title"])
+                ),
+                lora_weight,
+            )
+        parameters.extend((name, "lora", weight) for name, weight in lora_links)
+        self._graph.set_image_parameters(filename, parameters)
+
     def process_image_file(
         self, image_path: Path
-    ) -> tuple[bool, str, float | None, str | None, bool, str | None]:
+    ) -> tuple[
+        bool, str, float | None, str | None, bool, str | None, dict[str, object] | None
+    ]:
         """Process a single raw image file into the ranked tree."""
         filename = image_path.name
         json_path = image_path.with_suffix(".json")
@@ -100,10 +194,11 @@ class PairingProcessor:
                 None,
                 False,
                 None,
+                None,
             )
 
         if filename in self.processed_images:
-            return (False, "Already processed", None, None, False, None)
+            return (False, "Already processed", None, None, False, None, None)
 
         json_data = read_json(str(json_path))
 
@@ -154,6 +249,7 @@ class PairingProcessor:
                     dest_image.name,
                     bool(db_entry),
                     cleaned_json["prompt_tags"],
+                    cleaned_json,
                 )
 
             stem = dest_image.stem
@@ -168,9 +264,9 @@ class PairingProcessor:
                 index += 1
 
         if not move_file(image_path, dest_image):
-            return (False, "Image move failed", None, None, False, None)
+            return (False, "Image move failed", None, None, False, None, None)
         if file_exists(str(json_path)) and not move_file(json_path, dest_json):
-            return (False, "JSON move failed", None, None, False, None)
+            return (False, "JSON move failed", None, None, False, None, None)
 
         with self.processed_lock:
             self.processed_images.add(dest_image.name)
@@ -182,6 +278,7 @@ class PairingProcessor:
             dest_image.name,
             bool(db_entry),
             cleaned_json["prompt_tags"],
+            cleaned_json,
         )
 
     def sync_processed_images_from_db(self) -> None:
@@ -284,9 +381,15 @@ class PairingProcessor:
                 }
                 for future in as_completed(future_to_file):
                     filename = future_to_file[future].name
-                    success, message, score, dest_name, db_exists, prompt_tags = (
-                        future.result()
-                    )
+                    (
+                        success,
+                        message,
+                        score,
+                        dest_name,
+                        db_exists,
+                        prompt_tags,
+                        metadata,
+                    ) = future.result()
                     if success:
                         processed += 1
                         db_name = dest_name or filename
@@ -300,6 +403,8 @@ class PairingProcessor:
                                 rating_sigma=INITIAL_UNCERTAINTY,
                                 added_at=source_birthtime[future_to_file[future]],
                             ):
+                                if metadata is not None:
+                                    self.index_image_parameters(db_name, metadata)
                                 added += 1
                                 current_global += 1
                                 update_desc()
@@ -414,6 +519,8 @@ class PairingProcessor:
                 if filename not in valid_filenames:
                     pbar.update(1)
                     continue
+
+                self.index_image_parameters(filename, cleaned)
 
                 history = entry.get("comparison_history")
                 if not isinstance(history, list):

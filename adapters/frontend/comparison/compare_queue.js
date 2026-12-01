@@ -82,14 +82,14 @@ const CompareApi = {
     async resetCache() {
         return api._post("/ranking/reset");
     },
-    async skipImage(filename, timeoutMs = DEFAULT_TIMEOUT_MS) {
+    async skipImage(filename, freeFilename = null, timeoutMs = DEFAULT_TIMEOUT_MS) {
         try {
             await fetchWithTimeout(
                 `${api.apiBase}/ranking/skip`,
                 {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ filename }),
+                    body: JSON.stringify({ filename, free_filename: freeFilename }),
                 },
                 timeoutMs,
             );

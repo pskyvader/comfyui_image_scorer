@@ -1,5 +1,12 @@
 # modifications
 
+## Status (2026-11-25)
+
+All comparison, gallery, and maps items below are implemented. Phase numbers are
+sequential with a gray fallback, gallery search uses normalized parameter tables
+with weighted term rows and model/LoRA multiselects, and the maps section was
+replaced by a new 2D graph section with locally vendored Three.js.
+
 ## comparison section
 
 1. when skipping an image (via either skip button, or undo button):

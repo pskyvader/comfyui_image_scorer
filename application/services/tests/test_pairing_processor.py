@@ -21,6 +21,9 @@ from comfyui_image_scorer.domain.ports.repository import (
     ImageRepository,
     ImageRow,
     ImageRowForInsert,
+    ParameterLink,
+    ParameterRepository,
+    ParameterRow,
     RatingStateUpdate,
 )
 
@@ -255,17 +258,59 @@ class MemoryComparisonRepository:
         return count
 
 
+class MemoryParameterRepository:
+    """In-memory ParameterRepository recording what the rebuild indexed."""
+
+    def __init__(self) -> None:
+        self.links: dict[str, list[ParameterLink]] = {}
+        self.rows: dict[tuple[str, str], ParameterRow] = {}
+        self._next_id = 1
+
+    def set_image_parameters(
+        self, filename: str, parameters: list[ParameterLink]
+    ) -> bool:
+        self.links[filename] = list(parameters)
+        for name, kind, _weight in parameters:
+            key = (name, kind)
+            if key not in self.rows:
+                self.rows[key] = {"id": self._next_id, "name": name, "type": kind}
+                self._next_id += 1
+        return True
+
+    def list_parameters(self, parameter_type: str | None = None, prefix: str = "") -> list[ParameterRow]:
+        return [
+            row
+            for (name, kind), row in self.rows.items()
+            if (parameter_type is None or kind == parameter_type)
+            and name.startswith(prefix)
+        ]
+
+    def find_images_for_parameter(
+        self, name: str, parameter_type: str, min_weight: float, max_weight: float
+    ) -> set[str]:
+        return {
+            filename
+            for filename, links in self.links.items()
+            for link_name, kind, weight in links
+            if link_name == name
+            and kind == parameter_type
+            and min_weight <= weight <= max_weight
+        }
+
+
 class _RebuildHarness(NamedTuple):
     pairing_processor: PairingProcessor
     graph: CrystalGraph
     port: TempFilePort
     images: MemoryImageRepository
     comparisons: MemoryComparisonRepository
+    parameters: MemoryParameterRepository
 
 
 def _pairing_processor(root: Path) -> tuple[PairingProcessor, TempFilePort]:
     port = TempFilePort(root)
-    pairing_processor = PairingProcessor(max_workers=1, graph=CrystalGraph(), path_ops=port)
+    graph = CrystalGraph(parameter_repo=MemoryParameterRepository())
+    pairing_processor = PairingProcessor(max_workers=1, graph=graph, path_ops=port)
     return pairing_processor, port
 
 
@@ -273,12 +318,16 @@ def _harness(root: Path) -> _RebuildHarness:
     port = TempFilePort(root)
     images = MemoryImageRepository()
     comparisons = MemoryComparisonRepository()
+    parameters = MemoryParameterRepository()
     graph = CrystalGraph(
         image_repo=cast(ImageRepository, images),
         comparison_repo=cast(ComparisonRepository, comparisons),
+        parameter_repo=cast(ParameterRepository, parameters),
     )
     pairing_processor = PairingProcessor(max_workers=1, graph=graph, path_ops=port)
-    return _RebuildHarness(pairing_processor, graph, port, images, comparisons)
+    return _RebuildHarness(
+        pairing_processor, graph, port, images, comparisons, parameters
+    )
 
 
 def _write_ranked(tier: Path, filename: str, payload: dict[str, object]) -> Path:
@@ -469,6 +518,69 @@ def test_rebuild_database_from_ranked_prompt_tags_match_cleaned_metadata(
     assert rows["flat.png"]["prompt_tags"] == "flat-tag"
     assert rows["wrapped.png"]["prompt_tags"] == "wrapped-tag"
     assert harness.images.tag_updates == []
+
+
+def test_rebuild_indexes_parameters_and_sync_does_not_change_them(
+    tmp_path: Path,
+) -> None:
+    tier = tmp_path / "scored_0.5"
+    _write_ranked(
+        tier,
+        "index.png",
+        {
+            "positive_prompt": "(person:1.2), forest",
+            "model_name": "model1",
+            "lora_name": ["loraA", "loraB"],
+            "lora_strength": 0.8,
+        },
+    )
+
+    harness = _harness(tmp_path)
+    harness.pairing_processor.rebuild_database_from_ranked()
+
+    links = harness.parameters.links["index.png"]
+    assert ("person", "prompt", 1.2) in links
+    assert ("forest", "prompt", 1.0) in links
+    assert ("model1", "model", 1.0) in links
+    assert ("loraA", "lora", 0.8) in links
+    assert ("loraB", "lora", 0.8) in links
+
+    harness.pairing_processor.sync_ranked_files_from_database()
+    assert harness.parameters.links["index.png"] == links
+
+
+def test_rebuild_indexes_custom_text_model_and_weighted_loras(
+    tmp_path: Path,
+) -> None:
+    tier = tmp_path / "scored_0.5"
+    _write_ranked(
+        tier,
+        "custom.png",
+        {
+            "custom_text": {
+                "model": "modelX",
+                "loras": [
+                    {"name": "loraA", "weight": 0.8, "clip_weight": 0.7},
+                    {"name": "loraB", "weight": 0.4},
+                ],
+                "lora": "loraA",
+                "lora_weight": 0.8,
+            },
+            "positive_prompt": "(person:1.2), forest",
+            "score": 0.5,
+        },
+    )
+
+    harness = _harness(tmp_path)
+    harness.pairing_processor.rebuild_database_from_ranked()
+
+    links = harness.parameters.links["custom.png"]
+    assert ("person", "prompt", 1.2) in links
+    assert ("forest", "prompt", 1.0) in links
+    assert ("modelX", "model", 1.0) in links
+    assert ("loraA", "lora", 0.8) in links
+    assert ("loraB", "lora", 0.4) in links
+    assert sum(1 for _name, kind, _weight in links if kind == "lora") == 2
 
 
 def test_rebuild_database_from_ranked_is_deterministic(tmp_path: Path) -> None:

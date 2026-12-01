@@ -7,12 +7,9 @@
     <title>Image Ranking System</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- D3.js (for Chain Map) + Three.js (WebGL rendering). The two Three.js URLs
-     must stay on the same version: the build is published as r128 and the
-     matching examples bundle as 0.128.0. -->
+    <!-- D3.js is used by the analyze page. The graph section loads its own
+     locally vendored Three.js build, so no runtime CDN request is needed. -->
     <script src="https://d3js.org/d3.v7.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -29,7 +26,7 @@
     <!-- Section Specific Styles -->
     <link rel="stylesheet" href="/static/comparison/compare.css">
     <link rel="stylesheet" href="/static/gallery/gallery.css">
-    <link rel="stylesheet" href="/static/maps/maps.css">
+    <link rel="stylesheet" href="/static/graph/graph.css">
     
     <link rel="stylesheet" href="/static/build/build.css">
     
@@ -92,23 +89,15 @@
     <script src="/static/comparison/compare_view.js"></script>
     <script src="/static/comparison/compare.js"></script>
     <script src="/static/gallery/gallery.js"></script>
-    <!-- Graph Map (physics-based chain visualization) -->
-    <script src="/static/maps/graph_map/constants.js"></script>
-    <script src="/static/maps/graph_map/utils.js"></script>
-    <script src="/static/maps/graph_map/three_renderer.js"></script>
-    <script src="/static/maps/graph_map/webgl_physics.js"></script>
-    <script src="/static/maps/graph_map/main.js"></script>
-    <script src="/static/maps/graph_map/physics.js"></script>
-    <script src="/static/maps/graph_map/dom_cache.js"></script>
-    <script src="/static/maps/graph_map/persistence.js"></script>
-    <script src="/static/maps/graph_map/filters.js"></script>
-    <script src="/static/maps/graph_map/hud.js"></script>
-    <script src="/static/maps/graph_map/tooltip.js"></script>
-    <script src="/static/maps/graph_map/details_panel.js"></script>
-    <script src="/static/maps/graph_map/interactions.js"></script>
-    <script src="/static/maps/graph_map/actions.js"></script>
-    <script src="/static/maps/graph_map/events.js"></script>
-    <script src="/static/maps/graph_map/backend.js"></script>
+    <!-- Graph section: locally vendored Three.js, then the new 2D graph modules. -->
+    <script src="/static/graph/vendor/three.min.js"></script>
+    <script src="/static/graph/vendor/OrbitControls.js"></script>
+    <script src="/static/graph/js/constants.js"></script>
+    <script src="/static/graph/js/data.js"></script>
+    <script src="/static/graph/js/physics.js"></script>
+    <script src="/static/graph/js/renderer.js"></script>
+    <script src="/static/graph/js/controls.js"></script>
+    <script src="/static/graph/js/main.js"></script>
 
     <!-- Section Controllers -->
     <script src="/static/database/database.js"></script>

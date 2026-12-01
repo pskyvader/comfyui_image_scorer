@@ -17,7 +17,7 @@ ComfyUI custom-node module for scoring generated images, comparing images in pai
 - **Database operations:** inspect, clean, rebuild, and recalculate ranking data from ranked image metadata.
 - **Image analysis:** calculate visual, face, pose, NSFW, prompt, and metadata features.
 - **Vector and model workflows:** build image vectors, train models, optimize hyperparameters, and export derived artifacts.
-- **Web views:** use the local server for comparison, gallery, database, analysis, training, and graph/map views.
+- **Web views:** use the local server for comparison, gallery, database, analysis, training, and graph views. Weighted gallery term search uses parameters indexed during image import and database rebuild.
 
 ## Architecture
 

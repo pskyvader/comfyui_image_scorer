@@ -29,6 +29,7 @@ class SkipRequest(BaseModel):
     """Payload for POST /api/ranking/skip."""
 
     filename: str = Field(..., min_length=1)
+    free_filename: str | None = None
 
 
 class SubmitComparisonRequest(BaseModel):
@@ -235,7 +236,12 @@ def skip_image():
     pairing_processor = _get_pairing_processor()
     if pairing_processor and req.filename:
         with pairing_processor.recent_lock:
-            pairing_processor.recent_images.append(req.filename)
+            if req.filename not in pairing_processor.recent_images:
+                pairing_processor.recent_images.append(req.filename)
+            free_filename = req.free_filename
+            if free_filename and free_filename != req.filename:
+                while free_filename in pairing_processor.recent_images:
+                    pairing_processor.recent_images.remove(free_filename)
     result = jsonify({"status": "ok"})
     logger.debug(f"skipped {req.filename}", start_timer=_start)
     return result

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel, Field, model_validator
 from flask import Blueprint, Flask, jsonify, request
 
 from ....core.observability.logger import get_logger, ModuleLogger
@@ -13,6 +14,45 @@ from ..deps import ServerDeps, get_server_deps
 
 gallery_bp = Blueprint("gallery_v2", __name__, url_prefix="/api/gallery")
 logger: ModuleLogger = get_logger(__name__)
+
+
+class SearchTerm(BaseModel):
+    """One weighted term in the structured gallery search expression."""
+
+    kind: Literal["prompt", "model", "lora"]
+    term: str = Field(..., min_length=1)
+    min_weight: float = Field(0.0, ge=0.0, le=10.0)
+    max_weight: float = Field(2.0, ge=0.0, le=2.0)
+    connector: Literal["and", "or"] = "and"
+
+    @model_validator(mode="after")
+    def _check_range(self) -> SearchTerm:
+        if self.min_weight > self.max_weight:
+            raise ValueError("min_weight must not exceed max_weight")
+        return self
+
+
+class SearchTermsPayload(BaseModel):
+    terms: list[SearchTerm] = Field(default_factory=list[SearchTerm])
+
+
+def _expression_matches(
+    matches: list[bool], terms: list[SearchTerm]
+) -> bool:
+    """Combine per-term matches; AND binds tighter than OR."""
+    groups: list[bool] = []
+    current = False
+    for index, term in enumerate(terms):
+        matched = matches[index]
+        connector = "or" if term.kind in ("model", "lora") else term.connector
+        if index > 0 and connector == "and":
+            current = current and matched
+        else:
+            if index > 0:
+                groups.append(current)
+            current = matched
+    groups.append(current)
+    return any(groups)
 
 
 def _selected_score(node: NodeProxy, score_type: str) -> float:
@@ -41,6 +81,31 @@ def list_images():
     search_mode = request.args.get("search_mode", "both").lower()
     tags_query = request.args.get("tags", "").strip().lower()
     search_tags = [tag.strip() for tag in tags_query.split(",")] if tags_query else []
+    raw_filters = request.args.get("filters")
+    terms = (
+        SearchTermsPayload.model_validate_json(raw_filters).terms
+        if raw_filters
+        else []
+    )
+    term_sets = [
+        deps.graph.find_images_for_parameter(
+            term.term, term.kind, term.min_weight, term.max_weight
+        )
+        for term in terms
+    ]
+    # Before the first rebuild the parameter tables are empty; keep prompt
+    # search usable from the raw prompt tags until that rebuild happens.
+    for index, term in enumerate(terms):
+        if term_sets[index] or term.kind != "prompt":
+            continue
+        if not (term.min_weight <= 1.0 <= term.max_weight):
+            continue
+        needle = term.term.lower()
+        term_sets[index] = {
+            node.data["filename"]
+            for node in nodes
+            if needle in (node.data.get("prompt_tags") or "").lower()
+        }
 
     filtered_and: list[tuple[float, ImageRow]] = []
     filtered_or: list[tuple[float, ImageRow]] = []
@@ -51,6 +116,12 @@ def list_images():
             continue
         comp_count = int(img.get("comparison_count", 0))
         if not (comparisons_min <= comp_count <= comparisons_max):
+            continue
+
+        if terms:
+            matches = [img["filename"] in matches for matches in term_sets]
+            if _expression_matches(matches, terms):
+                filtered_and.append((score_value, img))
             continue
 
         if not search_tags:
@@ -79,7 +150,7 @@ def list_images():
         elif sort_by == "added_asc":
             items.sort(key=lambda item: item[1].get("added_at", 0.0))
 
-    if search_tags:
+    if search_tags and not terms:
         sort_list(filtered_and)
         sort_list(filtered_or)
         filtered = (
@@ -169,6 +240,28 @@ def get_image_history(filename: str):
             "total_comparisons": len(wins) + len(losses),
         }
     )
+    return result
+
+
+@gallery_bp.route("/options", methods=["GET"])
+def list_parameter_options():
+    kind = request.args.get("kind", "prompt")
+    if kind not in ("prompt", "model", "lora"):
+        result = jsonify({"error": "Invalid parameter kind"}), 400
+        return result
+    prefix = request.args.get("prefix", "").strip()
+    deps = get_server_deps()
+    rows = deps.graph.list_parameters(kind, prefix)
+    options = [row["name"] for row in rows]
+    if not options and kind == "prompt":
+        values: set[str] = set()
+        for node in deps.graph.get_all_nodes():
+            for value in (node.data.get("prompt_tags") or "").split(","):
+                value = value.strip()
+                if value and prefix.lower() in value.lower():
+                    values.add(value)
+        options = sorted(values)
+    result = jsonify({"options": options[:100]})
     return result
 
 

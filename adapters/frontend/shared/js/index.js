@@ -14,7 +14,7 @@ const router = {
             section: "gallery",
         },
         chains: {
-            template: "/static/maps/maps.html",
+            template: "/static/graph/graph.html",
             section: "chains",
         },
         database: {
@@ -150,9 +150,7 @@ const router = {
             routerLogger.error(`Section class not found: ${sectionName}`);
             return;
         }
-        // The maps section registers its own shared instance rather than a class,
-        // so its lifecycle is driven by the instance it installs on window.
-        const instance = typeof Cls === "function" ? new Cls() : Cls;
+        const instance = new Cls();
         if (typeof instance.init === "function") {
             instance.init(params);
         }

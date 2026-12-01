@@ -55,15 +55,6 @@ def get_db_connection() -> sqlite3.Connection:
     return conn
 
 
-def _ensure_meta_table(conn: sqlite3.Connection) -> None:
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS meta (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        )
-        """)
-
-
 def _ensure_images_table(conn: sqlite3.Connection) -> None:
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS images (
@@ -78,21 +69,6 @@ def _ensure_images_table(conn: sqlite3.Connection) -> None:
             added_at REAL NOT NULL
         )
         """)
-
-    existing = {
-        row["name"]
-        for row in conn.execute("PRAGMA table_info(images)").fetchall()
-        if row["name"]
-    }
-    if "rating_mu" not in existing:
-        conn.execute(
-            f"ALTER TABLE images ADD COLUMN rating_mu REAL DEFAULT {INITIAL_MEAN}"
-        )
-    if "rating_sigma" not in existing:
-        conn.execute(
-            f"ALTER TABLE images ADD COLUMN rating_sigma REAL DEFAULT {INITIAL_UNCERTAINTY}"
-        )
-
     conn.execute("CREATE INDEX IF NOT EXISTS idx_images_score ON images(score)")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_images_comparison_count ON images(comparison_count)"
@@ -130,24 +106,39 @@ def _ensure_comparisons_table(conn: sqlite3.Connection) -> None:
     )
 
 
+def _ensure_parameters_tables(conn: sqlite3.Connection) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS parameters (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL CHECK (type IN ('prompt', 'model', 'lora')),
+            UNIQUE(name, type)
+        )
+        """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_parameters_type ON parameters(type)"
+    )
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS image_parameters (
+            id_image TEXT NOT NULL,
+            id_parameter INTEGER NOT NULL,
+            weight REAL NOT NULL DEFAULT 1.0,
+            PRIMARY KEY (id_image, id_parameter),
+            FOREIGN KEY (id_image) REFERENCES images(filename) ON DELETE CASCADE,
+            FOREIGN KEY (id_parameter) REFERENCES parameters(id) ON DELETE CASCADE
+        )
+        """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_image_parameters_parameter ON image_parameters(id_parameter)"
+    )
+
+
 def init_database() -> None:
     """Initialize database with all required tables."""
     with get_db_connection() as conn:
-        _ensure_meta_table(conn)
         _ensure_images_table(conn)
         _ensure_comparisons_table(conn)
-        conn.commit()
-
-    _set_meta_value("db_version", "4")
-    _set_meta_value("ranking_generation", "0")
-
-
-def _set_meta_value(key: str, value: str) -> None:
-    with get_db_connection() as conn:
-        conn.execute(
-            "INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (key, value),
-        )
+        _ensure_parameters_tables(conn)
         conn.commit()
 
 
