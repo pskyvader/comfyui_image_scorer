@@ -45,6 +45,9 @@ The dependency direction is `core -> domain -> application -> adapters`. Infrast
 ## Code rules
 
 - Use relative imports at module scope. The CLI parser may lazily import heavy command modules when required for startup performance.
+- Prefer reusing an existing function over creating a new one. If one function can serve several callers, reuse it even when it is not the most optimal path. Create a new function only when no existing one can do the job, and keep new helpers generic: pass data in explicitly and avoid caller-specific state.
+- Verify a newly introduced helper before other code relies on it. For a helper that composes existing functions, check each branch against real or representative data; composition alone does not prove the fallback paths are correct.
+- Keep a port method's name distinct from the name of the module-level function that implements it. Do not rename either to match the other.
 - Use strict typing and human readable names. Do not add `Any` to protocols or domain interfaces; use concrete row, payload, proxy, and result types.
 - Do not silence diagnostics with a blanket `# type: ignore` or `# pyright: ignore`. Fix the cause instead. A targeted suppression is allowed only when the code must reach an API that has no public equivalent, and the line must carry an in-line comment saying which API and why. Private member access is otherwise enforced by `ruff check --select SLF001`; do not suppress it.
 - Do not call another module's or another class's private functions or attributes. If a private name must be reached from outside its owner, promote it to a real public API and say why in the change description. `_`-prefixed names are module and class implementation details.

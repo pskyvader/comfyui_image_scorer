@@ -9,24 +9,22 @@ from flask import Flask
 from comfyui_image_scorer.adapters.server.deps import ServerDeps
 from comfyui_image_scorer.adapters.server.endpoints.gallery import (
     SearchTerm,
-    _expression_matches,
+    _combine,
     register_gallery_routes,
 )
 
 
-def test_expression_uses_and_precedence_and_forced_model_or() -> None:
-    terms = [
-        SearchTerm(kind="prompt", term="person", min_weight=0.9, max_weight=1.1),
-        SearchTerm(kind="prompt", term="forest", min_weight=1.0, max_weight=1.0),
-        SearchTerm(kind="prompt", term="cyberpunk", min_weight=0.0, max_weight=2.0, connector="or"),
-        SearchTerm(kind="model", term="model1", min_weight=0.0, max_weight=2.0, connector="and"),
-        SearchTerm(kind="model", term="model2", min_weight=0.0, max_weight=2.0, connector="and"),
-    ]
+def test_combine_uses_and_precedence() -> None:
+    # a and b or c  =>  (a and b) or c
+    assert _combine([True, True, False], ["and", "and", "or"])
+    assert not _combine([True, False, False], ["and", "and", "or"])
+    assert _combine([False, False, True], ["and", "and", "or"])
 
-    assert _expression_matches([True, True, False, False, True], terms)
-    assert not _expression_matches([False, True, False, False, False], terms)
-    assert _expression_matches([False, True, True, False, False], terms)
-    assert not _expression_matches([False, False, False, False, False], terms)
+    # a or b or c and d or e and f  =>  a or b or (c and d) or (e and f)
+    matches = [False, False, True, True, False, True]
+    connectors = ["or", "or", "and", "or", "and", "or"]
+    assert _combine(matches, connectors)
+    assert not _combine([False, False, True, False, False, False], connectors)
 
 
 def test_search_term_validates_weight_range() -> None:
@@ -34,6 +32,12 @@ def test_search_term_validates_weight_range() -> None:
 
     with pytest.raises(ValueError):
         SearchTerm(kind="prompt", term="x", min_weight=2.0, max_weight=1.0)
+
+    negative = SearchTerm(
+        kind="lora", term="x", min_weight=-3.0, max_weight=-0.35
+    )
+    assert negative.min_weight == -3.0
+    assert negative.max_weight == -0.35
 
 
 def test_list_images_uses_normalized_parameter_lookup() -> None:
@@ -138,6 +142,125 @@ def test_prompt_search_falls_back_to_prompt_tags_before_rebuild() -> None:
 
     assert response.status_code == 200
     assert [item["filename"] for item in response.get_json()["images"]] == ["tagged.png"]
+
+
+def test_grouped_search_uses_inner_and_precedence_then_group_or() -> None:
+    app = Flask(__name__)
+    nodes = [
+        SimpleNamespace(
+            score=0.5,
+            data={"filename": f"{name}.png", "score": 0.5, "comparison_count": 0, "prompt_tags": ""},
+        )
+        for name in ("a", "b", "c")
+    ]
+    sets = {
+        "person": {"a.png", "b.png"},
+        "forest": {"a.png", "c.png"},
+        "cyberpunk": {"b.png"},
+    }
+
+    def find_images(name: str, kind: str, low: float, high: float) -> set[str]:
+        del kind, low, high
+        return sets.get(name, set())
+
+    deps = cast(
+        ServerDeps,
+        SimpleNamespace(
+            graph=SimpleNamespace(get_all_nodes=lambda: nodes, find_images_for_parameter=find_images)
+        ),
+    )
+    register_gallery_routes(app, deps)
+
+    filters = {
+        "groups": [
+            {
+                "connector": "and",
+                "terms": [
+                    {"kind": "prompt", "term": "person", "connector": "and"},
+                    {"kind": "prompt", "term": "forest", "connector": "and"},
+                ],
+            },
+            {
+                "connector": "or",
+                "terms": [{"kind": "prompt", "term": "cyberpunk"}],
+            },
+        ]
+    }
+    with app.test_client() as client:
+        response = client.get("/api/gallery/images", query_string={"filters": json.dumps(filters)})
+
+    assert response.status_code == 200
+    assert [item["filename"] for item in response.get_json()["images"]] == ["a.png", "b.png"]
+
+
+def test_grouped_search_supports_negated_terms() -> None:
+    app = Flask(__name__)
+    nodes = [
+        SimpleNamespace(
+            score=0.5,
+            data={"filename": f"{name}.png", "score": 0.5, "comparison_count": 0, "prompt_tags": ""},
+        )
+        for name in ("a", "b", "c")
+    ]
+    sets = {
+        "person": {"a.png", "b.png"},
+        "forest": {"a.png", "c.png"},
+        "cyberpunk": {"b.png"},
+    }
+
+    def find_images(name: str, kind: str, low: float, high: float) -> set[str]:
+        del kind, low, high
+        return sets.get(name, set())
+
+    deps = cast(
+        ServerDeps,
+        SimpleNamespace(
+            graph=SimpleNamespace(get_all_nodes=lambda: nodes, find_images_for_parameter=find_images)
+        ),
+    )
+    register_gallery_routes(app, deps)
+
+    filters = {
+        "groups": [
+            {
+                "connector": "and",
+                "terms": [
+                    {"kind": "prompt", "term": "person", "connector": "and"},
+                    {"kind": "prompt", "term": "forest", "connector": "and"},
+                    {"kind": "prompt", "term": "cyberpunk", "connector": "and", "negate": True},
+                ],
+            }
+        ]
+    }
+    with app.test_client() as client:
+        response = client.get("/api/gallery/images", query_string={"filters": json.dumps(filters)})
+
+    assert response.status_code == 200
+    assert [item["filename"] for item in response.get_json()["images"]] == ["a.png"]
+
+
+def test_common_properties_endpoint_returns_shared_data() -> None:
+    app = Flask(__name__)
+    expected = {
+        "files": 2,
+        "parameters": [{"name": "m1", "type": "model", "min_weight": 1.0, "max_weight": 1.0}],
+        "metadata": {"steps": 20},
+    }
+    deps = cast(
+        ServerDeps,
+        SimpleNamespace(
+            pairing_processor=SimpleNamespace(
+                describe_common_properties=lambda _files: expected
+            )
+        ),
+    )
+    register_gallery_routes(app, deps)
+
+    with app.test_client() as client:
+        response = client.post("/api/gallery/common", json={"files": ["a.png", "b.png"]})
+
+    assert response.status_code == 200
+    assert response.get_json() == expected
 
 
 def test_options_endpoint_reads_parameter_table() -> None:

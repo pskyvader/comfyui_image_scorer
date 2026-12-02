@@ -96,6 +96,14 @@ def find_image_path(filename: str) -> Path | None:
     return None
 
 
+def resolve_image_path(filename: str, score: float | None = None) -> Path | None:
+    if score is not None:
+        computed = compute_path_from_filename(filename, score)
+        if computed.is_file():
+            return computed
+    return find_image_path(filename)
+
+
 def _build_history_for_filename(
     filename: str,
     all_comparisons: list[ComparisonRow] | None = None,

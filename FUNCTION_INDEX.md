@@ -140,7 +140,7 @@ are implementation details.
 | `core/filesystem/paths.py` | `training_model` | Path to the training model artifact. |
 | `infrastructure/persistence/database.py` | `get_db_connection` | Open a configured SQLite connection. |
 | `infrastructure/persistence/images_repository.py` | `list_nodes` | Read image rows from SQLite, including the stored `added_at` file mtime used for added-newest/oldest sorting. |
-| `infrastructure/persistence/parameters_repository.py` | `SQLiteParameterRepository` | Upsert shared `parameters`, replace an image's weighted `image_parameters` links, list options and resolve matching filenames for gallery search. |
+| `infrastructure/persistence/parameters_repository.py` | `SQLiteParameterRepository` | Upsert shared `parameters`, replace an image's weighted `image_parameters` links, list options and per-image links, and resolve matching filenames for gallery search. |
 | `infrastructure/persistence/comparisons_repository.py` | `add_comparison` | Insert a comparison row into SQLite. |
 | `infrastructure/persistence/comparisons_repository.py` | `add_comparisons_bulk` | Insert many comparison rows in one transaction, returning one id per input row. |
 | `infrastructure/persistence/images_repository.py` | `add_images_bulk` | Insert many image rows in one transaction, preserving each row's `added_at` file mtime. |
@@ -285,6 +285,7 @@ are implementation details.
 | `application/hyperparameters/__init__.py` | Hyperparameter package marker. |
 | `application/analysis/__init__.py` | Application analysis package marker. |
 | `application/analysis/inputs.py` | `AnalysisInputs` and `collect_analysis_inputs`. Gathers the filename-keyed scores from the training loader and the prompt tags from the ranked database for both analyzers. Deliberately does not read `vectors.jsonl`, which holds embeddings and no score. |
+| `application/analysis/experiment_context.py` | `ExperimentContext` and `load_experiment_context`. Replays the comparison rule into public scores and per-image counts, loads the comparison-rule target, and decodes the prompt, negative-prompt and dominant-model values shared by the experiment notebooks. |
 | `application/analysis/row_fields.py` | Decoders for the text sidecar's values, which the writer stringifies: numbers arrive as strings and one-hot parameter maps as Python repr strings. Each helper prefers the real type and falls back to parsing. `as_object_list` covers the bbox, pose landmark and person-attribute columns, which the writer stores as repr strings of a list of dicts. |
 | `application/analysis/feature_rows.py` | Flat feature table from scored text-sidecar rows, plus face, landmark, and detection-presence records for charts. |
 | `application/analysis/score_influence.py` | Condition extraction and fixed-combination fold/permutation calculations for the score-threshold experiment. Dense inputs use a combination-to-row mapping; sparse inputs are read by combination index. Saved caches persist combination indices and condition names beside the analysis parameters; the caller supplies text rows and score mappings, and plotting remains in the notebook. |
@@ -316,7 +317,7 @@ are implementation details.
 | `adapters/server/endpoints/build.py` | Build HTTP endpoints. |
 | `adapters/server/endpoints/files.py` | File-management HTTP endpoints. |
 | `adapters/server/endpoints/comparison.py` | Comparison HTTP endpoints. `POST /api/ranking/skip` keeps the named filename in the recent-images deque and, when `free_filename` is supplied, removes that counterpart so it can be paired immediately. |
-| `adapters/server/endpoints/gallery.py` | Gallery HTTP endpoints. Filtering, search, sorting, and pagination are served by `GET /api/gallery/images`, whose `score_type` parameter selects the public, trueskill, or position score form for filtering, sorting, and the returned `score`; the same form drives opponent scores in `GET /api/gallery/history`. The `sort` parameter accepts `score_asc`/`score_desc`, `comparisons_asc`/`comparisons_desc`, and `added_asc`/`added_desc` (stored `added_at` file mtime, newest or oldest added). A `filters` JSON query parameter carries structured weighted terms, where AND binds tighter than OR and model/LoRA terms are always OR-ed; legacy comma-separated `tags` and `search_mode` still work. `GET /api/gallery/options` supplies model/LoRA/prompt options from the parameter table. |
+| `adapters/server/endpoints/gallery.py` | Gallery HTTP endpoints. Filtering, search, sorting, and pagination are served by `GET /api/gallery/images`, whose `score_type` parameter selects the public, trueskill, or position score form for filtering, sorting, and the returned `score`; the same form drives opponent scores in `GET /api/gallery/history`. The `sort` parameter accepts `score_asc`/`score_desc`, `comparisons_asc`/`comparisons_desc`, and `added_asc`/`added_desc` (stored `added_at` file mtime, newest or oldest added). A `filters` JSON query parameter carries grouped weighted terms; AND binds tighter than OR both within each group and between groups, and legacy flat `terms` are accepted. `GET /api/gallery/options` supplies model/LoRA/prompt options, and `POST /api/gallery/common` reports properties shared by two or more selected images. Legacy comma-separated `tags` and `search_mode` still work. |
 | `adapters/server/endpoints/maps.py` | Map HTTP endpoints. |
 | `adapters/server/tests/test_compressed_image.py` | Compressed-image adapter tests. |
 | `adapters/server/tests/test_ranking_skip.py` | Skip-endpoint tests for keeping one filename in the recent cache and freeing its paired filename. |
@@ -359,7 +360,7 @@ are implementation details.
 | `adapters/frontend/database/database.js` | Database page behavior. Extends `SectionView`. |
 | `adapters/frontend/gallery/gallery.css` | Gallery page styles. |
 | `adapters/frontend/gallery/gallery.html` | Gallery page markup. |
-| `adapters/frontend/gallery/gallery.js` | Gallery page behavior. A score-type selector (public, trueskill, or position score) drives filtering, sorting, score badges, modal metadata, and history scores, remapping the score filter sliders per form. Reports its selection to the router, which renders the shared Compare Selected control. |
+| `adapters/frontend/gallery/gallery.js` | Gallery page behavior. Score-type filtering/sorting, grouped weighted search with explicit AND-over-OR precedence, per-card selection of 2+ images with a common-properties panel, and the shared Compare Selected bridge. |
 | `adapters/frontend/graph/graph.css` | Graph section styles. |
 | `adapters/frontend/graph/graph.html` | Graph section markup: filters, physics, visibility, toolbar, viewport and stats. |
 | `adapters/frontend/graph/vendor/three.min.js` | Locally vendored Three.js r128 used for batched point/line drawing. |
@@ -392,7 +393,7 @@ are implementation details.
 | `infrastructure/persistence/deduplicate_scored.py` | Duplicate scored-file cleanup; sorts merged entries through `domain.comparison.algorithm.history_collapse.safe_parse_timestamp`. Cross-stem matching hashes only files whose byte size is shared, since a unique size cannot be a duplicate. |
 | `infrastructure/persistence/folder_organizer.py` | Ranked-folder organization. |
 | `infrastructure/persistence/images_repository.py` | Image table operations. |
-| `infrastructure/persistence/path_handler.py` | Runtime path, image-file handling, and history sorting through `domain.comparison.algorithm.history_collapse.safe_parse_timestamp`. |
+| `infrastructure/persistence/path_handler.py` | Runtime path, image-file handling, and history sorting through `domain.comparison.algorithm.history_collapse.safe_parse_timestamp`. `resolve_image_path` tries the score-derived path before falling back to a filename search. |
 | `infrastructure/persistence/file_manager.py` | Concrete filesystem-port implementation. |
 | `infrastructure/persistence/tests/test_bulk_repository.py` | Bulk repository writes must match per-row writes, including ids. |
 | `infrastructure/persistence/tests/test_deduplicate_scored.py` | Deduplication tests over temporary ranked trees, including same-stem and cross-stem matches. |
@@ -407,7 +408,7 @@ are implementation details.
 | `infrastructure/ml_models/tests/__init__.py` | ML-model test package marker. |
 | `infrastructure/ml_models/tests/test_model_loader.py` | Patcher-wrapper tests: each vision, embedding, and attribute forward runs under `torch.no_grad`, so no autograd graph is retained across a batch. |
 | `infrastructure/ml_models/image_export.py` | Image export implementation. |
-| `infrastructure/ml_models/plot.py` | Training and analysis plotting. Also holds `plot_correlation_bars`, `plot_correlation_heatmap`, `plot_image_grid`, and the face and pose position charts the analysis notebooks call. |
+| `infrastructure/ml_models/plot.py` | Training and analysis plotting. Also holds `plot_correlation_bars`, `plot_correlation_heatmap`, `plot_image_grid`, and the face and pose position charts the analysis notebooks call. `plot_score_distribution` composes `plot_score_histogram` and `plot_score_bucket_distribution`. |
 | `infrastructure/ml_models/mediapipe_provider.py` | MediaPipe provider implementation. |
 | `infrastructure/ml_models/training/__init__.py` | Training implementation package marker. |
 | `infrastructure/ml_models/training/pair_data.py` | Pairwise training-data construction. |

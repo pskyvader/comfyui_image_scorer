@@ -175,6 +175,61 @@ class PairingProcessor:
         parameters.extend((name, "lora", weight) for name, weight in lora_links)
         self._graph.set_image_parameters(filename, parameters)
 
+    def describe_common_properties(self, filenames: list[str]) -> dict[str, object]:
+        """Return parameter names and metadata fields shared by all given images."""
+        fields = (
+            "steps", "cfg", "denoise", "sampler", "scheduler", "clip_skip",
+            "seed", "width", "height", "batch_size", "image_noise",
+        )
+        metadata: list[dict[str, object]] = []
+        weights: dict[tuple[str, str], list[float]] = {}
+
+        for filename in filenames:
+            node = self._graph.get_node(filename)
+            if node is None:
+                continue
+            score = float(node.data["score"])
+            companion = self._path_ops.compute_path(filename, score).with_suffix(".json")
+            if not file_exists(str(companion)):
+                continue
+            flat = flatten_entry(read_json(str(companion)))
+            entry: dict[str, object] = {}
+            for field in fields:
+                if field in flat:
+                    value = flat[field]
+                    entry[field] = (
+                        round(float(value), 6) if isinstance(value, (int, float)) else value
+                    )
+            metadata.append(entry)
+            for name, kind, weight in self._graph.list_image_parameters(filename):
+                weights.setdefault((name, kind), []).append(weight)
+
+        if not metadata:
+            return {"files": 0, "parameters": [], "metadata": {}}
+
+        shared_metadata: dict[str, object] = {}
+        for field in fields:
+            values = [entry[field] for entry in metadata if field in entry]
+            if len(values) == len(metadata) and all(value == values[0] for value in values):
+                shared_metadata[field] = values[0]
+
+        shared_parameters = [
+            {
+                "name": name,
+                "type": kind,
+                "min_weight": min(linked),
+                "max_weight": max(linked),
+            }
+            for (name, kind), linked in weights.items()
+            if len(linked) == len(metadata)
+        ]
+        shared_parameters.sort(key=lambda item: (str(item["type"]), str(item["name"])))
+        return {
+            "files": len(metadata),
+            "parameters": shared_parameters,
+            "metadata": shared_metadata,
+        }
+
     def process_image_file(
         self, image_path: Path
     ) -> tuple[

@@ -66,6 +66,28 @@ def list_image_parameters(filename: str) -> list[ImageParameterRow]:
         return cast(list[ImageParameterRow], [dict(row) for row in rows])
 
 
+def list_image_parameter_links(filename: str) -> list[ParameterLink]:
+    with get_db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.name, p.type, ip.weight
+            FROM image_parameters ip
+            JOIN parameters p ON p.id = ip.id_parameter
+            WHERE ip.id_image=?
+            ORDER BY p.type, p.name
+            """,
+            (filename,),
+        ).fetchall()
+        return [
+            (
+                str(row["name"]),
+                cast(ParameterType, row["type"]),
+                float(row["weight"]),
+            )
+            for row in rows
+        ]
+
+
 def find_images_for_parameter(
     name: str,
     parameter_type: ParameterType,
@@ -98,6 +120,9 @@ class SQLiteParameterRepository:
         self, parameter_type: ParameterType | None = None, prefix: str = ""
     ) -> list[ParameterRow]:
         return list_parameters(parameter_type, prefix)
+
+    def list_image_parameters(self, filename: str) -> list[ParameterLink]:
+        return list_image_parameter_links(filename)
 
     def find_images_for_parameter(
         self,

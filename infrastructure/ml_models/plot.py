@@ -396,6 +396,59 @@ class PlotManager:
             plt.show()
 
     @staticmethod
+    def plot_score_histogram(
+        y: np.ndarray,
+        axis: Any | None = None,
+        save_path: str | None = None,
+        show: bool = True,
+    ) -> None:
+        y_plot = np.asarray(y).ravel()
+        if y_plot.size == 0:
+            return
+        own_figure = axis is None
+        if own_figure:
+            _, axis = plt.subplots(figsize=(8, 4))
+        axis.hist(y_plot, bins=50, alpha=0.7, edgecolor="black")
+        axis.set_xlabel("Score")
+        axis.set_ylabel("Frequency")
+        axis.set_title("Score Distribution (0-1)")
+        axis.grid(True)
+        if own_figure:
+            plt.tight_layout()
+            if save_path:
+                plt.savefig(save_path, dpi=150, bbox_inches="tight")
+            if show:
+                plt.show()
+
+    @staticmethod
+    def plot_score_bucket_distribution(
+        y: np.ndarray,
+        axis: Any | None = None,
+        save_path: str | None = None,
+        show: bool = True,
+    ) -> None:
+        y_plot = np.asarray(y).ravel()
+        if y_plot.size == 0:
+            return
+        y_classes = np.digitize(y_plot, bins=np.arange(0, 1.01, 0.1), right=False)
+        own_figure = axis is None
+        if own_figure:
+            _, axis = plt.subplots(figsize=(8, 4))
+        axis.hist(y_classes, bins=10, alpha=0.7, edgecolor="black", rwidth=0.8)
+        axis.set_xlabel("Score Bucket")
+        axis.set_ylabel("Frequency")
+        axis.set_title("Score Bucket Distribution")
+        axis.set_xticks(range(1, 11))
+        axis.set_xticklabels([f"{i / 10:.1f}-{(i + 1) / 10:.1f}" for i in range(10)])
+        axis.grid(True)
+        if own_figure:
+            plt.tight_layout()
+            if save_path:
+                plt.savefig(save_path, dpi=150, bbox_inches="tight")
+            if show:
+                plt.show()
+
+    @staticmethod
     def plot_score_distribution(
         y: np.ndarray,
         save_path: str | None = None,
@@ -404,24 +457,9 @@ class PlotManager:
         y_plot = np.asarray(y).ravel()
         if y_plot.size == 0:
             return
-
-        y_classes = np.digitize(y_plot, bins=np.arange(0, 1.01, 0.1), right=False)
-
         _, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4))
-        ax1.hist(y_plot, bins=50, alpha=0.7, edgecolor="black")
-        ax1.set_xlabel("Score")
-        ax1.set_ylabel("Frequency")
-        ax1.set_title("Score Distribution (0-1)")
-        ax1.grid(True)
-
-        ax2.hist(y_classes, bins=10, alpha=0.7, edgecolor="black", rwidth=0.8)
-        ax2.set_xlabel("Score Bucket")
-        ax2.set_ylabel("Frequency")
-        ax2.set_title("Score Bucket Distribution")
-        ax2.set_xticks(range(1, 11))
-        ax2.set_xticklabels([f"{i / 10:.1f}-{(i + 1) / 10:.1f}" for i in range(10)])
-        ax2.grid(True)
-
+        PlotManager.plot_score_histogram(y_plot, axis=ax1, show=False)
+        PlotManager.plot_score_bucket_distribution(y_plot, axis=ax2, show=False)
         plt.tight_layout()
         if save_path:
             plt.savefig(save_path, dpi=150, bbox_inches="tight")

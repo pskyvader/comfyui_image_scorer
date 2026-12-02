@@ -128,7 +128,10 @@ def select_exact_count_pair(
     anchor_index: int = random.randrange(pool_size)
     node_a: NodeProxy = pool.pop(anchor_index)
     pair_list: list[Pair] = form_candidate_pairs(node_a, pool)
-    pair_list = filter_existing_pairs(pair_list, existing_pair_set, cg)
+    check_same_path: bool = True
+    if retry > _MAX_RETRIES:
+        check_same_path = False
+    pair_list = filter_existing_pairs(pair_list, existing_pair_set, cg, check_same_path)
     if not pair_list:
         logger.debug("no new pair inside the exact-count pool", start_timer=_start)
         _mark_recent(pairing_processor, node_a.filename)

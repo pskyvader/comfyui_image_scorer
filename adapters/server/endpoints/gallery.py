@@ -21,9 +21,10 @@ class SearchTerm(BaseModel):
 
     kind: Literal["prompt", "model", "lora"]
     term: str = Field(..., min_length=1)
-    min_weight: float = Field(0.0, ge=0.0, le=10.0)
-    max_weight: float = Field(2.0, ge=0.0, le=2.0)
+    min_weight: float = Field(1.0, ge=-3.0, le=2.0)
+    max_weight: float = Field(1.5, ge=-3.0, le=2.0)
     connector: Literal["and", "or"] = "and"
+    negate: bool = False
 
     @model_validator(mode="after")
     def _check_range(self) -> SearchTerm:
@@ -32,27 +33,32 @@ class SearchTerm(BaseModel):
         return self
 
 
-class SearchTermsPayload(BaseModel):
+class SearchGroup(BaseModel):
+    """One grouped expression; connector joins it to the previous group."""
+
+    connector: Literal["and", "or"] = "and"
     terms: list[SearchTerm] = Field(default_factory=list[SearchTerm])
 
 
-def _expression_matches(
-    matches: list[bool], terms: list[SearchTerm]
-) -> bool:
-    """Combine per-term matches; AND binds tighter than OR."""
-    groups: list[bool] = []
+class SearchGroupsPayload(BaseModel):
+    groups: list[SearchGroup] = Field(default_factory=list[SearchGroup])
+    terms: list[SearchTerm] = Field(default_factory=list[SearchTerm])
+
+
+def _combine(matches: list[bool], connectors: list[str]) -> bool:
+    """Combine booleans; AND binds tighter than OR."""
+    or_groups: list[bool] = []
     current = False
-    for index, term in enumerate(terms):
-        matched = matches[index]
-        connector = "or" if term.kind in ("model", "lora") else term.connector
+    for index, matched in enumerate(matches):
+        connector = connectors[index] if index > 0 else "and"
         if index > 0 and connector == "and":
             current = current and matched
         else:
             if index > 0:
-                groups.append(current)
+                or_groups.append(current)
             current = matched
-    groups.append(current)
-    return any(groups)
+    or_groups.append(current)
+    return any(or_groups)
 
 
 def _selected_score(node: NodeProxy, score_type: str) -> float:
@@ -82,11 +88,15 @@ def list_images():
     tags_query = request.args.get("tags", "").strip().lower()
     search_tags = [tag.strip() for tag in tags_query.split(",")] if tags_query else []
     raw_filters = request.args.get("filters")
-    terms = (
-        SearchTermsPayload.model_validate_json(raw_filters).terms
+    payload = (
+        SearchGroupsPayload.model_validate_json(raw_filters)
         if raw_filters
-        else []
+        else SearchGroupsPayload()
     )
+    groups = payload.groups
+    if not groups and payload.terms:
+        groups = [SearchGroup(terms=payload.terms)]
+    terms = [term for group in groups for term in group.terms]
     term_sets = [
         deps.graph.find_images_for_parameter(
             term.term, term.kind, term.min_weight, term.max_weight
@@ -118,9 +128,23 @@ def list_images():
         if not (comparisons_min <= comp_count <= comparisons_max):
             continue
 
-        if terms:
-            matches = [img["filename"] in matches for matches in term_sets]
-            if _expression_matches(matches, terms):
+        if groups:
+            matches = [
+                (img["filename"] in found) != term.negate
+                for found, term in zip(term_sets, terms)
+            ]
+            group_results: list[bool] = []
+            offset = 0
+            for group in groups:
+                size = len(group.terms)
+                group_results.append(
+                    _combine(
+                        matches[offset : offset + size],
+                        [term.connector for term in group.terms],
+                    )
+                )
+                offset += size
+            if _combine(group_results, [group.connector for group in groups]):
                 filtered_and.append((score_value, img))
             continue
 
@@ -241,6 +265,18 @@ def get_image_history(filename: str):
         }
     )
     return result
+
+
+class CommonPropertiesPayload(BaseModel):
+    files: list[str] = Field(..., min_length=2)
+
+
+@gallery_bp.route("/common", methods=["POST"])
+def common_properties():
+    deps = get_server_deps()
+    payload = CommonPropertiesPayload.model_validate(request.get_json(silent=True) or {})
+    result = deps.pairing_processor.describe_common_properties(payload.files)
+    return jsonify(result)
 
 
 @gallery_bp.route("/options", methods=["GET"])

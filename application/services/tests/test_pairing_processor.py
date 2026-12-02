@@ -277,6 +277,9 @@ class MemoryParameterRepository:
                 self._next_id += 1
         return True
 
+    def list_image_parameters(self, filename: str) -> list[ParameterLink]:
+        return list(self.links.get(filename, []))
+
     def list_parameters(self, parameter_type: str | None = None, prefix: str = "") -> list[ParameterRow]:
         return [
             row
@@ -581,6 +584,42 @@ def test_rebuild_indexes_custom_text_model_and_weighted_loras(
     assert ("loraA", "lora", 0.8) in links
     assert ("loraB", "lora", 0.4) in links
     assert sum(1 for _name, kind, _weight in links if kind == "lora") == 2
+
+
+def test_common_properties_returns_shared_metadata_and_parameters(
+    tmp_path: Path,
+) -> None:
+    tier = tmp_path / "scored_0.5"
+    for filename, lora in (("a.png", "loraA"), ("b.png", "loraB")):
+        _write_ranked(
+            tier,
+            filename,
+            {
+                "score": 0.5,
+                "positive_prompt": "(person:1.2), forest",
+                "custom_text": {
+                    "model": "modelX",
+                    "steps": 20,
+                    "sampler": "euler",
+                    "loras": [{"name": lora, "weight": 0.8}],
+                },
+            },
+        )
+
+    harness = _harness(tmp_path)
+    harness.pairing_processor.rebuild_database_from_ranked()
+
+    result = harness.pairing_processor.describe_common_properties(["a.png", "b.png"])
+
+    parameters = cast(list[dict[str, object]], result["parameters"])
+    metadata = cast(dict[str, object], result["metadata"])
+    assert result["files"] == 2
+    names = {(item["type"], item["name"]) for item in parameters}
+    assert ("model", "modelX") in names
+    assert ("prompt", "person") in names
+    assert ("lora", "loraA") not in names
+    assert metadata["steps"] == 20
+    assert metadata["sampler"] == "euler"
 
 
 def test_rebuild_database_from_ranked_is_deterministic(tmp_path: Path) -> None:

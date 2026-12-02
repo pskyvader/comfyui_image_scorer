@@ -35,8 +35,7 @@ if config["image_root"] == "":
 from ...infrastructure.persistence.folder_organizer import ensure_tier_structure
 from ...infrastructure.persistence.path_handler import (
     get_ranked_root,
-    compute_path_from_filename,
-    find_image_path,
+    resolve_image_path,
     sync_image_metadata_to_json,
 )
 from ...infrastructure.persistence.file_manager import FileManager
@@ -221,7 +220,7 @@ def serve_ranked_image(filepath: str):
         return response
 
     filename = Path(filepath_decoded).name
-    found = find_image_path(filename)
+    found = resolve_image_path(filename)
     if found:
         response = send_file(str(Path(found)))
         response.headers["Cache-Control"] = (
@@ -244,27 +243,24 @@ def serve_image_by_name(filename: str) -> Response | tuple[dict[str, str], int]:
     score_q = float(request.args["score"]) if "score" in request.args else None
 
     if score_q is not None:
-        dest = compute_path_from_filename(fname, score_q)
-        if dest.exists() and dest.is_file():
-            # logger.debug(f"Serving image by score path", start_timer=_start)
+        dest = resolve_image_path(fname, score_q)
+        if dest is not None:
             if config["ranking"]["compress_images"]:
                 return compressed_image_response(dest, fname, _webp_cache)
             return send_file(str(dest))
 
     db_entry = get_db_node(fname)
     if db_entry:
-        dest = compute_path_from_filename(fname, db_entry["score"])
-        if dest.exists() and dest.is_file():
-            # logger.debug(f"Serving image by db score path", start_timer=_start)
+        dest = resolve_image_path(fname, db_entry["score"])
+        if dest is not None:
             if config["ranking"]["compress_images"]:
                 return compressed_image_response(dest, fname, _webp_cache)
             return send_file(str(dest))
 
-    found = find_image_path(fname)
-    if found:
-        # logger.debug(f"Serving image by found path", start_timer=_start)
+    found = resolve_image_path(fname)
+    if found is not None:
         if config["ranking"]["compress_images"]:
-            return compressed_image_response(Path(found), fname, _webp_cache)
+            return compressed_image_response(found, fname, _webp_cache)
         return send_file(str(found))
 
     logger.warning(f"Image not found: {filename}", start_timer=_start)

@@ -1,70 +1,89 @@
-# modifications
+# TODO
 
-## Status (2026-11-25)
+## Status (2026-12-02)
 
-All comparison, gallery, and maps items below are implemented. Phase numbers are
-sequential with a gray fallback, gallery search uses normalized parameter tables
-with weighted term rows and model/LoRA multiselects, and the maps section was
-replaced by a new 2D graph section with locally vendored Three.js.
+The previous comparison, gallery and maps items are implemented and were removed. This file now tracks the experiments refactor only.
 
-## comparison section
+## Current baseline
 
-1. when skipping an image (via either skip button, or undo button):
-    current behavior: add one of the images to cache again, so it "desincronizes" the pair.
-    wanted behavior: add one to cache again, and remove the other from the cache, therefore ensuring that one of the images can be selected immediately
-2. numbers for phases:
-    current: manual, example: "phase_label": "Phase 4 / Only Winners"
-    wanted: automatic, "phase_label": "Only Winners", and in front calculate and prepend the "phase n" to the text
-3. colors for phase:
-    current: manual colors, example: "color": "#4ade80"
-    wanted: automatic color, ranging from red to violet, in rainbow order considering the number of phases, and balanced colors.
-    for example:
-        if theres only 1 phase: red.
-        if there are 2 phases: red, violet.
-        3 phases: red, green, violet.
-4. undo button:
-    current: located (mobile) center right side, blocking some texts
-    wanted: either make it thinner, so it botters less. or change its shape or location, maybe to center left, but that could block other texts or images. consider the alternatives before modifying anything.
+The partial refactor already on disk is the accepted starting point: `delete_loops.ipynb`, `experiments/_lib/{graph_ops,paths,loop_ops}.py`, `resolve_image_path` in `infrastructure/persistence/path_handler.py`, and the server handlers that call it. Do not redo or revert it.
 
-## gallery section
+`resolve_image_path` was introduced without verification. Before any code relies on it, verify that a correct score returns the computed path, a wrong or missing score falls back to the directory search, an unknown filename returns `None`, and the metadata-sync fallback at `path_handler.py:190` still works. Add a focused permanent test for these cases in the test phase.
 
-1. search:
-    current: search database prompts, options to find all or any of the comma separated terms
-    wanted: advanced search, using the existing data structure for prompt tags (may require modifying the database to add said structure). add options to search by prompt (autocomplete), models and loras (dropdown), in a list of independent terms where i can also give minimum and maximum weights. example:
-        input1: person, min weight:0.9, max weight: 1.1
-        input2: model1,---
-        input3: forest, min weight:1.0, max weight: 1.0
-        input4: model2,---
-        + (button to add more inputs)
-    the option selector would dissapear, being replaced for the option to use AND, OR in between prompt inputs (model or loras would always be model1 OR model2 OR model...)
-    another option, add multiple choice selector for loras and models, then thered be only 1 input for those, and then there should be possible to use only 1 input text to define (prompt1:weightmin-max) OR (prompt2) AND prompt3, prompt4. analyze option and propose solutions.
+## Goal
 
-## maps section
+Reduce the seven experiment notebooks to five, make every notebook call functions instead of implementing them, reuse existing code instead of adding duplicates, remove dead code, and keep only the analysis output that is actually needed.
 
-1. visualisation:
-    current: just doesnt work
-    wanted: completely new section, with a 2d or 3d web engine that allows:
-        - different circle or sphere sizes (nodes)
-        - different lines thickness and lengths (links)
-        - visibility control depending on distance and/or sizes, example: if a node is under a threshold, make it invisible, if a link is longer than a thershold make it invisible.
-        - ability to spawn/despawn more cirle and lines on demand.
-        - physics: gravity (float,sink), collisions, tension and elasticity, rigidity.
-        - camera controls: zoom, pan, center, reset to default point.
-        - optional: being able to use gpu for better performance
+## Final notebooks
 
-    for the simulation itself i need:
-        - being able to control node base size, size multiplier based on score and number of links.
-        - control gravity force, collisions toggle, map scale (area per node)
-        - making sure the nodes bounce when colliding with border of the map (when collisions enabled)
-        - control link base length, length multiplier based on score difference.
-        - control rigidity, so a rigidity of 1.0 or 100% would never change its length, and a 0% would never try to go back to its original length
-        - control visibility, with toggles and opacity.
-        - separate different types of links: main links: links whose nodes both belong to the same main chain as the link, secondary: where one of the nodes belong to the same main node as the link, extra or optional: any other link. for each type have independent visibility and rigidity controls.
-        - highlight main chain links and nodes when click on node.
+1. `delete_high_comparison_files.ipynb` — keep all current tasks. Optimized, call-only. Output: progress bar and results text.
+2. `delete_loops.ipynb` — rename of `loop_detection.ipynb`, keep all current tasks. Optimized, call-only. Output: progress bar, results text, and the winner/loser image viewer.
+3. `add_informative_comparisons.ipynb` — rename of `depth_comparisons.ipynb`, redesigned as below. Output: progress bar, results text, and the winner/loser image viewer.
+4. `parameters_analysis.ipynb` — merge of `parameter_and_analysis_correlation.ipynb`, `prompt_score_analysis.ipynb` and `score_influence_threshold.ipynb`.
+5. `scores_analysis.ipynb` — from `random_order_scores.ipynb` plus the new score-form comparison.
 
-    for controls:
-        - show or hide nodes based on properties (if nodes are top/bottom/middle)
-        - show or hide nodes based on score, or score range. only show when score in range, only hide when score in range
-        - show or hide nodes based on number of links
-        - play/pause simulation
-        - performance controls (forces per tick, tick frequency)
+## Kept and dropped tasks
+
+### `add_informative_comparisons.ipynb`
+
+The old depth-1/depth-2 weighting is replaced. Measured on the live graph, 100% of depth-derived pairs are already in the same path and have a cascade score of zero, so they add no ordering facts. New rule: skip pairs where `are_in_same_path()` is true, rank the rest by `get_cascade_score()` above a configurable minimum, then keep the existing filters (pair not in DB, metadata present, both sigmas at least 2.5, skip only when both images have more than 15 comparisons). Default `DRY_RUN=True`. Keep the pair image viewer.
+
+### `parameters_analysis.ipynb`
+
+- From the parameter notebook: keep sections 1, 2, 3, 5, 5b, 6, 7, 8, 9. Drop section 4 coverage and its table.
+- From the prompt notebook: keep sections 1, 3, 4, 4b, 5, 6, 7, 8. Drop section 2 rule state and section 9 caveats. Section 7's clustering must still run because section 8 needs it, but keep its scatter figure too.
+- From the influence notebook: keep every task. The best-combination image grid depends on the whole pipeline (conditions, combinations, twins, cache, influence, family threshold, chart data), so all computations stay.
+- Keep the four tables with no chart equivalent: `filter_comparison`, `comparison`, `cluster_summary`, `characteristics`. Drop `coverage`, `correlations`, `stratified`, `structure_correlations`.
+
+### `scores_analysis.ipynb`
+
+- First, before any other analysis, show a preview of the current public-score distribution from DB node values.
+- Keep sections 1, 2 and 3 of the old random-order notebook as prerequisites, plus sections 4b, 6, 7, 8, 9, 10 and 11. Drop section 4's summary table.
+- Give all kept panels a consistent score-form and measure name; the existing names are ambiguous.
+- New score-form comparison from DB node values: public multiplied by 100, TrueSkill scaled linearly so its dataset minimum becomes 0 and maximum becomes 100, and position score already 0-100. Three 2D histograms — public versus position, public versus TrueSkill, position versus TrueSkill — with one configurable bin count, default 25. Image grid of the images at the 25th, 50th and 75th percentile of each score form.
+
+## Output policy
+
+- No markdown cells, including the influence notebook's variable table.
+- Analysis notebooks: no `print` and no `logger.info`. Only figures, image grids and the four kept tables.
+- Writing notebooks: progress bars and results text only. Every loop uses `with tqdm(..., delay=3) as bar: for ... in bar`, never an inline bar.
+- All notebook code cells contain imports, configuration values and function calls only. No inline `def`, `class`, or analysis implementation.
+
+## Function placement
+
+- Use `build_cli_deps()` directly. Do not add a separate experiment dependency builder.
+- `application/analysis/experiment_context.py` — frozen `ExperimentContext` plus a loader built from existing replay, rule and prompt readers.
+- `application/analysis/effect_tables.py` — correlation and full-versus-rule tables.
+- `domain/analysis/replay_statistics.py` — replay aggregation and band summaries.
+- `experiments/_lib/` — notebook-only glue for plotting, prompt clustering, graph maintenance and influence orchestration. Every helper takes data explicitly and has no notebook globals.
+- New helper functions are introduced only where no existing function can do the job. Reuse existing graph, rating, statistics, analysis, path and plotting functions first. Keep every new helper generic.
+- `resolve_image_path(filename, score=None)` belongs in `infrastructure/persistence/path_handler.py`. It composes `compute_path_from_filename` and `find_image_path`, and is used by the notebooks and by the two image handlers in `adapters/server/main.py`. Do not change either existing path function.
+- Keep `compute_path` (the `FilePort`/`FileManager` method) and `compute_path_from_filename` (the module-level implementation) as distinct names; do not rename either to match the other.
+- Split `PlotManager.plot_score_distribution` into `plot_score_histogram` and `plot_score_bucket_distribution`, keeping the original method as their composition so the training CLI stays unchanged. Use the histogram half for the score preview.
+- `plot_image_grid` replaces the inline pair and gallery viewers.
+
+## Structures
+
+- `ExperimentContext` is shared by the two analysis notebooks; replay statistics derive from it.
+- `GraphSession` and a typed pair candidate are shared by the three writing notebooks.
+- A single module-wide structure is impossible: rating and prompt data, replay arrays, sparse condition bitmasks and graph proxies have different owners, keys, units and mutability, and graph work writes to the database while analysis is read-only. A union would carry irrelevant fields and break the proxy and layer ownership rules.
+
+## Order of work
+
+1. Modify `AGENTS.md` and `TODO.md` only, then stop for approval. Do not touch any other file in this step.
+2. Verify the code already on disk before relying on it, starting with `resolve_image_path` and the `experiments/_lib` helpers. Do a read-only check first, then repair anything that fails. Do not read test files yet.
+3. Refactor: extract functions, finish the notebook merges and renames, apply the output policy. Do not read test files yet.
+4. Remove dead code across all `.py` files and notebooks, including the dense-only combination path. Re-verify references first. Do not read test files yet.
+5. Read the tests, delete tests of removed code, then modify the remaining tests.
+6. Add the focused `resolve_image_path` test and the raw versus optimized combination enumeration test on a synthetic 100-condition by 200-image matrix. Assert exact equality of full result sets at every level (combination tuples and sorted matching image IDs) and record wall time and peak memory. Report any gain.
+7. Run the suite and adjust as needed.
+
+Do not capture notebook output baselines.
+
+## Over-maximum combinations
+
+Keep combinations above `MAX_MATCHING_IMAGES` as parents for deeper levels and exclude them from that level's analysis. Measure the alternative (flag and drop at that level) on the synthetic matrix and report any time or memory gain. Change the policy only if the gain is approved.
+
+## Validation
+
+Use the ComfyUI virtual environment. Run the focused pytest suite, then `ruff check --select ARG,F401,SLF001 --target-version py313 .`, strict `pyright`, the architecture and database/proxy boundary tests, and the ComfyUI node registration smoke check.

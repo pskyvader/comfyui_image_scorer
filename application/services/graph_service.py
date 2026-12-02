@@ -82,6 +82,10 @@ class CrystalGraph:
     def write_json_file(self, path: str, data: dict[str, object]) -> None:
         write_json(path, data)
 
+    def get_chain_manager(self) -> ChainManager:
+        """Return the chain manager for graph algorithms that need raw reachability."""
+        return self._chain
+
     # -- Lifecycle ------------------------------------------------------
     def is_loaded(self) -> bool:
         """Return whether this graph has been explicitly built from data."""
@@ -479,6 +483,10 @@ class CrystalGraph:
     ) -> list[ParameterRow]:
         assert self._parameter_repo is not None
         return self._parameter_repo.list_parameters(parameter_type, prefix)
+
+    def list_image_parameters(self, filename: str) -> list[ParameterLink]:
+        assert self._parameter_repo is not None
+        return self._parameter_repo.list_image_parameters(filename)
 
     def find_images_for_parameter(
         self,
