@@ -195,20 +195,6 @@ class SharedLogger:
             root_logger.addFilter(cls._name_filter)
 
     @classmethod
-    def set_name_filters(
-        cls,
-        exact_names: set[str] | frozenset[str] | tuple[str, ...] | list[str],
-        prefixes: tuple[str, ...] | list[str],
-    ) -> None:
-        cls.allowed_exact_names = frozenset(exact_names)
-        cls.allowed_prefixes = tuple(prefixes)
-
-    @classmethod
-    def clear_name_filters(cls) -> None:
-        cls.allowed_exact_names = frozenset()
-        cls.allowed_prefixes = ()
-
-    @classmethod
     def should_emit(cls, module_name: str) -> bool:
         if not cls.allowed_exact_names and not cls.allowed_prefixes:
             return True

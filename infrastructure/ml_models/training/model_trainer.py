@@ -202,8 +202,6 @@ class ModelTrainer:
 
         # Note: Custom callbacks with closures (like progress_bar_callback) can't be pickled,
         # causing issues in LightGBM. Only use built-in LightGBM callbacks.
-        self.plot_callback: object | None = None
-
         self.callbacks = callbacks
 
     def create_metrics(
@@ -531,9 +529,6 @@ class ModelTrainer:
 
             if self.user_verbosity >= 0:
                 progress_bar.close()
-                # Plot final training results only once
-                # if self.plot_callback is not None:
-                #    self.plot_callback.plot_final_results()
 
         training_time = time.time() - start
 

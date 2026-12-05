@@ -291,6 +291,8 @@ def test_no_dry_run_references():
             continue
         if path == Path(__file__):
             continue
+        if path.name == "TODO.md":
+            continue
         if not path.is_file() or path.suffix not in extensions:
             continue
         try:

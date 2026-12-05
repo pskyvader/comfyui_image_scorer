@@ -1,16 +1,14 @@
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
-import os
-import time
 import warnings
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from matplotlib.patches import Rectangle
-from matplotlib.colors import Normalize
 from PIL import Image
 plt: Any = plt
-from sklearn.metrics import r2_score
+import sklearn.metrics as _sklearn_metrics
+r2_score: Any = getattr(_sklearn_metrics, "r2_score")
 from statistics import mean, stdev
 
 from ...core.observability.logger import get_logger, ModuleLogger
@@ -27,17 +25,6 @@ logger: ModuleLogger = get_logger(__name__)
 
 class PlotManager:
     """Manages all plotting functionality for model training and analysis."""
-
-    METRIC_DIRECTIONS: dict[str, dict[str, bool]] = {
-        "lambdarank": {"ndcg": True, "pairwise_accuracy": True, "score": True},
-        "multiclass": {"multi_logloss": False, "multi_error": False},
-        "binary": {"binary_logloss": False, "auc": True},
-        "regression": {"l2": False, "rmse": False, "l1": False, "r2": True},
-    }
-
-    @staticmethod
-    def _get_metric_direction(objective: str, metric: str) -> bool:
-        return PlotManager.METRIC_DIRECTIONS[objective].get(metric, True)
 
     @staticmethod
     def _prepare_finite_data(y: Any, preds: Any) -> tuple[np.ndarray, np.ndarray]:
@@ -76,66 +63,6 @@ class PlotManager:
             ax.set_xlim(y_min - margin, y_max + margin)
             ax.set_ylim(y_min - margin, y_max + margin)
             ax.set_aspect("equal", adjustable="box")
-
-    @staticmethod
-    def plot_scatter_comparison(
-        y_plot: np.ndarray,
-        p_plot: np.ndarray,
-        plot: bool = True,
-        min_size_px: float = 10.0,
-        max_size_px: float = 100.0,
-        power: float = 0.5,
-        label_threshold: int = 10,
-        title: str = "Actual vs Predicted (sample)",
-        x_label: str = "Actual",
-        y_label: str = "Predicted",
-    ) -> None:
-        if not plot:
-            return
-
-        points = np.column_stack((y_plot, p_plot))
-        unique_points, counts = np.unique(points, axis=0, return_counts=True)
-
-        sizes = PlotManager._calculate_scatter_sizes(
-            counts, min_size_px, max_size_px, power
-        )
-
-        _, ax = plt.subplots(figsize=(6, 4))
-        ax.scatter(
-            unique_points[:, 0],
-            unique_points[:, 1],
-            s=sizes,
-            alpha=0.85,
-            edgecolors="none",
-            zorder=5,
-        )
-
-        for (x, y), c in zip(unique_points, counts):
-            if c >= label_threshold:
-                ax.annotate(
-                    str(c),
-                    (x, y),
-                    textcoords="offset points",
-                    xytext=(3, 3),
-                    fontsize=8,
-                    ha="left",
-                    va="bottom",
-                    zorder=20,
-                )
-
-        ymin = float(min(np.min(y_plot), np.min(p_plot)))
-        ymax = float(max(np.max(y_plot), np.max(p_plot)))
-
-        PlotManager._setup_scatter_axes(ax, ymin, ymax)
-
-        ax.legend()
-        ax.set_xlabel(x_label)
-        ax.set_ylabel(y_label)
-        ax.set_title(title)
-        ax.grid(True)
-
-        if plot:
-            plt.show()
 
     @staticmethod
     def plot_scatter_comparison_continuous(
@@ -305,44 +232,6 @@ class PlotManager:
                 )
 
     @staticmethod
-    def _plot_metric_on_axes(
-        ax: Any,
-        metric_name: str,
-        values: list[float],
-        label: str,
-        direction_higher: bool,
-    ) -> None:
-        ax.plot(values, label=f"{label} {metric_name}")
-        if values:
-            ax.annotate(
-                f"{values[-1]:.4f}",
-                xy=(len(values) - 1, values[-1]),
-                xytext=(5, 0),
-                textcoords="offset points",
-            )
-
-        text = ("higher" if direction_higher else "lower") + " is better"
-        ax.set_xlabel("Iteration")
-        ax.set_title(f"{label} {metric_name} Progress ({text})")
-        ax.legend()
-        ax.grid(True)
-
-    @staticmethod
-    def plot_metric(
-        axes: list[Any],
-        current_metric: dict[str, list[float]],
-        label: str,
-    ) -> None:
-        objective = config["training"]["objective"]
-        for i, metric in enumerate(list(current_metric)):
-            ax = axes[i]
-            values = current_metric[metric]
-            direction_higher = PlotManager._get_metric_direction(objective, metric)
-            PlotManager._plot_metric_on_axes(
-                ax, metric, values, label, direction_higher
-            )
-
-    @staticmethod
     def plot_loss_curve(
         result_metrics: dict[str, Any] | None = None,
         save_path: str | None = None,
@@ -406,13 +295,12 @@ class PlotManager:
         if y_plot.size == 0:
             return
         own_figure = axis is None
-        if own_figure:
-            _, axis = plt.subplots(figsize=(8, 4))
-        axis.hist(y_plot, bins=50, alpha=0.7, edgecolor="black")
-        axis.set_xlabel("Score")
-        axis.set_ylabel("Frequency")
-        axis.set_title("Score Distribution (0-1)")
-        axis.grid(True)
+        plot_axis: Any = axis if axis is not None else plt.subplots(figsize=(8, 4))[1]
+        plot_axis.hist(y_plot, bins=50, alpha=0.7, edgecolor="black")
+        plot_axis.set_xlabel("Score")
+        plot_axis.set_ylabel("Frequency")
+        plot_axis.set_title("Score Distribution (0-1)")
+        plot_axis.grid(True)
         if own_figure:
             plt.tight_layout()
             if save_path:
@@ -432,15 +320,14 @@ class PlotManager:
             return
         y_classes = np.digitize(y_plot, bins=np.arange(0, 1.01, 0.1), right=False)
         own_figure = axis is None
-        if own_figure:
-            _, axis = plt.subplots(figsize=(8, 4))
-        axis.hist(y_classes, bins=10, alpha=0.7, edgecolor="black", rwidth=0.8)
-        axis.set_xlabel("Score Bucket")
-        axis.set_ylabel("Frequency")
-        axis.set_title("Score Bucket Distribution")
-        axis.set_xticks(range(1, 11))
-        axis.set_xticklabels([f"{i / 10:.1f}-{(i + 1) / 10:.1f}" for i in range(10)])
-        axis.grid(True)
+        plot_axis: Any = axis if axis is not None else plt.subplots(figsize=(8, 4))[1]
+        plot_axis.hist(y_classes, bins=10, alpha=0.7, edgecolor="black", rwidth=0.8)
+        plot_axis.set_xlabel("Score Bucket")
+        plot_axis.set_ylabel("Frequency")
+        plot_axis.set_title("Score Bucket Distribution")
+        plot_axis.set_xticks(range(1, 11))
+        plot_axis.set_xticklabels([f"{i / 10:.1f}-{(i + 1) / 10:.1f}" for i in range(10)])
+        plot_axis.grid(True)
         if own_figure:
             plt.tight_layout()
             if save_path:
@@ -467,87 +354,21 @@ class PlotManager:
             plt.show()
 
     @staticmethod
-    def plot_continuous_analysis(
-        data_dict: Mapping[
-            str, Sequence[tuple[float, float] | tuple[float, float, int]]
-        ],
-        group_name: str,
+    def plot_joint_histogram(
+        x: np.ndarray,
+        y: np.ndarray,
+        bins: int,
         x_label: str,
         y_label: str,
-        cols: int = 4,
-        share_axes: bool = True,
+        title: str,
     ) -> None:
-        titles = [t for t, pts in data_dict.items() if pts]
-        if not titles:
-            return
-        n = len(titles)
-        rows = (n + cols - 1) // cols
-        fig, axes = plt.subplots(
-            rows,
-            cols,
-            figsize=(cols * 4, rows * 3.5),
-            sharex=share_axes,
-            sharey=share_axes,
-            squeeze=False,
-        )
-        for i, title in enumerate(titles):
-            ax = axes.flat[i]
-            points = data_dict[title]
-            x_coords = [p[0] for p in points]
-            y_coords = [p[1] for p in points]
-            ax.scatter(
-                x_coords, y_coords, color="blue", alpha=0.3, s=3, edgecolors="none"
-            )
-            ax.set_title(title, fontsize=9)
-            ax.grid(True, linestyle="--", alpha=0.3)
-            if not share_axes:
-                margin_x = (max(x_coords) - min(x_coords)) * 0.05 or 0.1
-                margin_y = (max(y_coords) - min(y_coords)) * 0.05 or 0.1
-                ax.set_xlim(min(x_coords) - margin_x, max(x_coords) + margin_x)
-                ax.set_ylim(min(y_coords) - margin_y, max(y_coords) + margin_y)
-        for i in range(n, rows * cols):
-            axes.flat[i].axis("off")
-        fig.supxlabel(x_label)
-        fig.supylabel(y_label)
-        fig.suptitle(group_name, fontsize=14)
-        plt.tight_layout()
-        plt.show()
-
-    @staticmethod
-    def plot_discrete_analysis(
-        data_dict: dict[str, dict[int, list[float]]],
-        group_name: str,
-        x_label: str,
-        y_label: str,
-        cols: int = 4,
-    ) -> None:
-        titles = [t for t, d in data_dict.items() if d]
-        if not titles:
-            return
-        n = len(titles)
-        rows = (n + cols - 1) // cols
-        fig, axes = plt.subplots(
-            rows, cols, figsize=(cols * 5, rows * 4), sharey=True, squeeze=False
-        )
-        for i, title in enumerate(titles):
-            ax = axes.flat[i]
-            inner_dict = data_dict[title]
-            x_coords: list[float] = []
-            y_coords: list[float] = []
-            for x_val, y_list in inner_dict.items():
-                for y_val in y_list:
-                    x_coords.append(x_val)
-                    y_coords.append(y_val)
-            ax.scatter(
-                x_coords, y_coords, color="orange", alpha=0.3, s=3, edgecolors="none"
-            )
-            ax.set_title(title, fontsize=9)
-            ax.grid(True, linestyle="--", alpha=0.3)
-        for j in range(n, rows * cols):
-            axes.flat[j].axis("off")
-        fig.supxlabel(x_label)
-        fig.supylabel(y_label)
-        fig.suptitle(group_name, fontsize=14)
+        x_values = np.asarray(x).ravel()
+        y_values = np.asarray(y).ravel()
+        _, axis = plt.subplots(figsize=(6, 5))
+        axis.hist2d(x_values, y_values, bins=bins, cmap="viridis")
+        axis.set_xlabel(x_label)
+        axis.set_ylabel(y_label)
+        axis.set_title(title)
         plt.tight_layout()
         plt.show()
 
@@ -668,12 +489,12 @@ class PlotManager:
             x_raw = np.array([p[0] for p in active_metrics[key]])
             y_raw = np.array([p[1] for p in active_metrics[key]])
 
-            unique_x = np.unique(x_raw)
+            unique_x: np.ndarray = np.asarray(np.unique(x_raw), dtype=np.float64)
             if len(unique_x) > bins:
-                min_x, max_x = x_raw.min(), x_raw.max()
-                bin_edges = np.linspace(min_x, max_x, bins + 1)
-                bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
-                bin_indices = np.digitize(x_raw, bin_edges[:-1])
+                min_x, max_x = float(x_raw.min()), float(x_raw.max())
+                bin_edges: np.ndarray = np.linspace(min_x, max_x, bins + 1)
+                bin_centers: np.ndarray = (bin_edges[:-1] + bin_edges[1:]) / 2
+                bin_indices: np.ndarray = np.digitize(x_raw, bin_edges[:-1])
             else:
                 bin_centers = unique_x
                 bin_indices = np.searchsorted(unique_x, x_raw) + 1
@@ -722,73 +543,6 @@ class PlotManager:
         for j in range(i + 1, len(axes)):
             fig.delaxes(axes[j])
 
-        plt.tight_layout()
-        plt.show()
-
-    @staticmethod
-    def plot_discrete_object_analysis(
-        discrete_data: dict[str, dict[str | int, list[float]]],
-        title_prefix: str = "Discrete Analysis",
-        cols: int = 4,
-    ) -> None:
-        metrics = [(k, v) for k, v in discrete_data.items() if v]
-        if not metrics:
-            return
-        n = len(metrics)
-        rows = (n + cols - 1) // cols
-        fig, axes = plt.subplots(
-            rows, cols, figsize=(cols * 5, rows * 4), sharey=True, squeeze=False
-        )
-        for i, (metric_name, categories) in enumerate(metrics):
-            ax = axes.flat[i]
-            labels: list[str] = []
-            means: list[float] = []
-            errors: list[float] = []
-            counts: list[int] = []
-            sorted_keys = sorted(
-                categories.keys(), key=lambda x: (isinstance(x, str), x)
-            )
-            for cat_key in sorted_keys:
-                scores = categories[cat_key]
-                if not scores:
-                    continue
-                labels.append(str(cat_key))
-                means.append(mean(scores))
-                errors.append(stdev(scores) if len(scores) > 1 else 0.0)
-                counts.append(len(scores))
-            if not labels:
-                ax.axis("off")
-                continue
-            counts_array = np.array(counts)
-            widths = (counts_array / counts_array.max()) * 0.8
-            colors = plt.cm.get_cmap("plasma")(np.linspace(0.2, 0.6, len(labels)))
-            bars = ax.bar(
-                labels,
-                means,
-                yerr=errors,
-                width=widths,
-                capsize=4,
-                color=colors,
-                edgecolor="black",
-                alpha=0.8,
-            )
-            ax.set_title(metric_name, fontsize=9)
-            ax.grid(axis="y", linestyle=":", alpha=0.3)
-            for bar, count in zip(bars, counts):
-                ax.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    0.02,
-                    f"n={count}",
-                    ha="center",
-                    va="bottom",
-                    fontsize=7,
-                    color="white",
-                    fontweight="bold",
-                )
-        for j in range(n, rows * cols):
-            axes.flat[j].axis("off")
-        fig.supylabel("Average Score (± Std Dev)")
-        fig.suptitle(title_prefix, fontsize=14)
         plt.tight_layout()
         plt.show()
 
@@ -891,9 +645,10 @@ class PlotManager:
     def plot_image_grid(
         filenames: Sequence[str],
         titles: Sequence[str],
-        path_for: Callable[[str], str | None],
+        path_for: Callable[[str], Path | str | None],
         columns: int = 4,
         title: str = "",
+        edge_colors: Sequence[str] | None = None,
     ) -> None:
         """Show scored images side by side, resolved through the caller's path lookup.
 
@@ -903,6 +658,7 @@ class PlotManager:
         """
         images: list[np.ndarray] = []
         captions: list[str] = []
+        colors: list[str] = []
         for position, filename in enumerate(filenames):
             path = path_for(filename)
             if path is None:
@@ -911,6 +667,11 @@ class PlotManager:
             with Image.open(path) as handle:
                 images.append(np.asarray(handle.convert("RGB")))
             captions.append(titles[position] if position < len(titles) else filename)
+            colors.append(
+                edge_colors[position]
+                if edge_colors is not None and position < len(edge_colors)
+                else "black"
+            )
 
         if not images:
             logger.info("No images resolved for the grid")
@@ -923,6 +684,9 @@ class PlotManager:
         for index, axis in enumerate(axes.flat):
             if index < len(images):
                 axis.imshow(images[index])
+                for spine in axis.spines.values():
+                    spine.set_edgecolor(colors[index])
+                    spine.set_linewidth(3)
                 axis.set_title(captions[index], fontsize=7)
                 axis.axis("off")
             else:
@@ -1052,116 +816,4 @@ class PlotManager:
             axes.flat[j].axis("off")
         fig.suptitle(group_name, fontsize=14)
         plt.tight_layout()
-        plt.show()
-
-    @staticmethod
-    def plot_positional_bbox(
-        pos_data: dict[str, dict[str, list[float]]],
-        group_name: str = "Bounding Boxes",
-        cols: int = 4,
-        invert_y: bool = True,
-    ) -> None:
-        names = [
-            k
-            for k, v in pos_data.items()
-            if len(v.get("x", [])) > 0 and "w" in v and "h" in v
-        ]
-        if not names:
-            return
-        n_pos = len(names)
-        rows = (n_pos + cols - 1) // cols
-        fig, axes = plt.subplots(
-            rows, cols, figsize=(cols * 5, rows * 4.5), squeeze=False
-        )
-        for i, name in enumerate(names):
-            ax = axes.flat[i]
-            d = pos_data[name]
-            scores = d["score"]
-            vmin, vmax = min(scores), max(scores)
-            norm = (
-                Normalize(vmin=vmin, vmax=vmax)
-                if vmax > vmin
-                else Normalize(vmin=0, vmax=1)
-            )
-            color_cmap = plt.get_cmap("RdYlGn")
-            for j in range(len(d["x"])):
-                color = color_cmap(norm(scores[j]))
-                rect = Rectangle(
-                    (d["x"][j], d["y"][j]),
-                    d["w"][j],
-                    d["h"][j],
-                    linewidth=1.0,
-                    edgecolor=color,
-                    facecolor="none",
-                )
-                ax.add_patch(rect)
-            ax.set_xlim(0, 1)
-            if invert_y:
-                ax.set_ylim(1, 0)
-            else:
-                ax.set_ylim(0, 1)
-            ax.set_aspect("equal")
-            ax.set_title(name, fontsize=9)
-            ax.set_xlabel("x")
-            ax.set_ylabel("y")
-            sm = plt.cm.ScalarMappable(norm=norm, cmap="RdYlGn")
-            sm.set_array([])
-            plt.colorbar(sm, ax=ax, label="Score")
-        for j in range(n_pos, rows * cols):
-            axes.flat[j].axis("off")
-        fig.suptitle(group_name, fontsize=14)
-        plt.tight_layout()
-        plt.show()
-
-    def __init__(
-        self, save_path: str | None = None, frequency: int = 30, status_bar: Any = None
-    ) -> None:
-        self.save_path = save_path
-        if self.save_path:
-            os.makedirs(os.path.dirname(self.save_path), exist_ok=True)
-        self.last_plot_time = time.time()
-        self.history: dict[str, dict[str, list[float]]] = {
-            "valid": {},
-            "train": {},
-        }
-        self.frequency = frequency
-        self.status_bar = status_bar
-
-    def __call__(self, env: Any) -> None:
-        for data_name, eval_name, result, _ in env.evaluation_result_list:
-            if data_name not in self.history:
-                self.history[data_name] = {}
-            if eval_name not in self.history[data_name]:
-                self.history[data_name][eval_name] = []
-            self.history[data_name][eval_name].append(result)
-        time_now = time.time()
-        if time_now - self.last_plot_time > self.frequency:
-            if self.status_bar is not None:
-                with self.status_bar:
-                    self.status_bar.set_description("Plotting final results...")
-                    self.plot_final_results()
-            else:
-                self.plot_final_results()
-            self.last_plot_time = time_now
-
-    def plot_final_results(self) -> None:
-        label = "valid"
-        current_metrics = self.history[label]
-        num_current_metrics = len(current_metrics)
-        if num_current_metrics == 0:
-            return
-
-        _, axes = plt.subplots(
-            1, num_current_metrics, figsize=(5 * num_current_metrics, 5)
-        )
-        if num_current_metrics == 1:
-            axes = [axes]
-        PlotManager.plot_metric(axes, current_metrics, label=label)
-
-        plt.suptitle("Final Training Results")
-        plt.tight_layout()
-
-        if self.save_path:
-            plt.savefig(self.save_path)
-
         plt.show()

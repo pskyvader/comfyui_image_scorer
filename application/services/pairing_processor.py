@@ -83,9 +83,6 @@ class PairingProcessor:
         self.recent_lock: Lock = Lock()
         self.sync_processed_images_from_db()
 
-    def _extract_prompt_tags(self, data: dict[str, object]) -> str | None:
-        return extract_prompt_tags(data)
-
     def index_image_parameters(
         self, filename: str, metadata: dict[str, object]
     ) -> None:

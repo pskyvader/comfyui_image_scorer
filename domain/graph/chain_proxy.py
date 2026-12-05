@@ -54,10 +54,6 @@ class ChainProxy:
         """Count nodes that have this chain as their main chain."""
         return self._chain.get_main_chain_member_count(self._id)
 
-    def get_position(self, node: NodeProxy) -> int | None:
-        """Get the position of a node within its main chain, 0-based index."""
-        return self._chain.get_node_main_position(node.id)
-
     @property
     def is_main(self) -> bool:
         return self.main_length > 0

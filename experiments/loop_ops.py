@@ -55,7 +55,7 @@ def cut_filenames_and_titles(
 def apply_cut_entries(
     entries: Sequence[CutEntry],
     max_removals: int,
-    dry_run: bool,
+    preview: bool,
     complete: bool,
     chain: ChainManager,
 ) -> None:
@@ -66,8 +66,8 @@ def apply_cut_entries(
     if not complete:
         print("Refusing removal: cut set incomplete")
         return
-    if dry_run:
-        print(f"Dry run: {len(applied)} of {len(entries)} cuts would be applied")
+    if preview:
+        print(f"Preview: {len(applied)} of {len(entries)} cuts would be applied")
         return
 
     ok_pairs: set[tuple[str, str]] = set()

@@ -2,8 +2,8 @@
 
 Computes, per cyclic SCC, which comparisons to remove so no directed cycle
 remains: walk one cycle at a time and cut its most suspect edge under a
-configurable rule, restricted to positive-gap edges (loser scored above
-winner).
+configurable rule. By default only positive-gap edges (loser scored above
+winner) are cut; allow_non_positive_gap permits tied or score-consistent edges.
 """
 
 from __future__ import annotations
@@ -219,6 +219,7 @@ def run_cut_pass(
     prune: bool,
     lower_bound: bool,
     seed: int,
+    allow_non_positive_gap: bool = False,
 ) -> PassResult:
     rng: random.Random = random.Random(seed)
     cut_pairs: set[tuple[str, str]] = set()
@@ -256,17 +257,23 @@ def run_cut_pass(
                 if link is None:
                     continue
                 gap: float = scores[link.loser] - scores[link.winner]
-                if gap <= 0:
+                if gap <= 0 and not allow_non_positive_gap:
                     continue
                 sigma_pair: float = sqrt(
                     sigmas[link.winner] ** 2 + sigmas[link.loser] ** 2
                 )
                 candidates.append((link, gap, sigma_pair))
             if not candidates:
+                reason = (
+                    "no comparison available for any cycle edge"
+                    if allow_non_positive_gap
+                    else "no positive-gap edge; set allow_non_positive_gap=True to cut anyway"
+                )
                 logger.error(
-                    "SCC %d: cycle %s has no positive-gap edge; leaving it uncut",
+                    "SCC %d: cycle %s has %s; leaving it uncut",
                     scc_id,
                     cycle,
+                    reason,
                 )
                 scc_clean = False
                 break
@@ -335,12 +342,23 @@ def run_cut_pass(
 
 
 def run_cut_phase(
-    cut_graph: CutGraph, nodes: list[NodeProxy], score_form: ScoreForm, rule: CutRule
+    cut_graph: CutGraph,
+    nodes: list[NodeProxy],
+    score_form: ScoreForm,
+    rule: CutRule,
+    allow_non_positive_gap: bool = False,
 ) -> PassResult:
     t0: float = time.perf_counter()
     scores, sigmas = proxy_scores(nodes, score_form)
     result: PassResult = run_cut_pass(
-        cut_graph, scores, sigmas, rule, prune=False, lower_bound=False, seed=0
+        cut_graph,
+        scores,
+        sigmas,
+        rule,
+        prune=False,
+        lower_bound=False,
+        seed=0,
+        allow_non_positive_gap=allow_non_positive_gap,
     )
     for stat in result.scc_stats:
         logger.info(
@@ -358,7 +376,11 @@ def run_cut_phase(
         start_timer=t0,
     )
     if not result.complete:
-        logger.error("Cut set incomplete - some cycles have no positive-gap edge")
+        logger.error(
+            "Cut set incomplete - %d cyclic SCC(s) left uncut; "
+            "set allow_non_positive_gap=True to cut tied or score-consistent edges",
+            result.residual_cyclic,
+        )
     return result
 
 

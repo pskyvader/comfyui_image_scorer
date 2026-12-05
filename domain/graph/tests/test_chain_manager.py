@@ -436,3 +436,70 @@ def test_real_data_performance() -> None:
         logger.info(
             f"Chain lengths: min={min(lengths)}, max={max(lengths)}, avg={sum(lengths)/len(lengths):.1f}"
         )
+
+
+def test_every_node_main_chain_is_longest_containing_chain() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+        {"filename_a": "a", "filename_b": "x", "winner": "a"},
+        {"filename_a": "x", "filename_b": "c", "winner": "x"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a", "b", "c", "x"})
+
+    chains = list(cm.get_chains().values())
+    for node in ("a", "b", "c", "x"):
+        main = _main_chain(cm, node)
+        longest = max(len(chain) for chain in chains if node in chain)
+        assert len(main) == longest
+
+
+def test_scc_member_main_chain_is_longest_containing_chain() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "n0", "filename_b": "n1", "winner": "n0"},
+        {"filename_a": "n1", "filename_b": "n0", "winner": "n1"},
+        {"filename_a": "n2", "filename_b": "n3", "winner": "n2"},
+        {"filename_a": "n3", "filename_b": "n0", "winner": "n3"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"n0", "n1", "n2", "n3"})
+
+    chains = list(cm.get_chains().values())
+    for node in ("n0", "n1", "n2", "n3"):
+        main = _main_chain(cm, node)
+        longest = max(len(chain) for chain in chains if node in chain)
+        assert len(main) == longest
+
+
+def test_chain_ids_sorted_by_length_descending() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a1", "filename_b": "a2", "winner": "a1"},
+        {"filename_a": "a2", "filename_b": "a3", "winner": "a2"},
+        {"filename_a": "a3", "filename_b": "a4", "winner": "a3"},
+        {"filename_a": "b1", "filename_b": "b2", "winner": "b1"},
+        {"filename_a": "b2", "filename_b": "b3", "winner": "b2"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a1", "a2", "a3", "a4", "b1", "b2", "b3"})
+
+    chains = cm.get_chains()
+    lengths = [len(chains[chain_id]) for chain_id in sorted(chains)]
+    assert lengths == sorted(lengths, reverse=True)
+
+
+def test_reachability_bits_match_are_in_same_path() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+        {"filename_a": "c", "filename_b": "d", "winner": "c"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a", "b", "c", "d"})
+    groups, better_bits, worse_bits = cm.get_reachability_bits()
+
+    assert set(groups) == {"a", "b", "c", "d"}
+    for first, second in (("a", "b"), ("b", "a"), ("a", "d"), ("d", "a")):
+        first_group = groups[first]
+        second_group = groups[second]
+        actual = first_group == second_group or bool(
+            better_bits[first_group] & (1 << second_group)
+            or worse_bits[first_group] & (1 << second_group)
+        )
+        assert actual == cm.are_in_same_path(first, second)

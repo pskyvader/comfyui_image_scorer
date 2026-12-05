@@ -16,8 +16,6 @@ from ..deps import ServerDeps, get_server_deps
 build_bp = Blueprint("build", __name__, url_prefix="/api/build")
 logger: ModuleLogger = get_logger(__name__)
 
-_PREPARE_MODES = ("split", "full", "all")
-
 
 class PrepareRequest(BaseModel):
     """Payload for POST /api/build/prepare."""

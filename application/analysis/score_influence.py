@@ -19,6 +19,7 @@ from tqdm.auto import tqdm
 
 from ...core.io.serialization import atomic_write_json, extract_prompt_tags, load_json
 from ...core.observability.logger import ModuleLogger, get_logger
+from ...domain.training.frequent_combinations import SparseCombinationResults
 from ...domain.vectors.terms import extract_terms
 from .row_fields import as_number, as_weight_map
 
@@ -583,6 +584,84 @@ def analyze_sparse_combination_influence(
         matching_image_counts=matching_image_counts,
         null_lifts=null_lifts,
     )
+
+
+def combination_twin_labels(
+    combinations: SparseCombinationResults,
+    condition_names: Sequence[str],
+    twin_of: Mapping[str, Sequence[str]],
+    source_index: int,
+) -> list[str]:
+    """Labels of condition tuples whose image set equals one kept combination.
+
+    `twin_of` maps a kept condition label to its dropped equal-mask labels; a
+    one-condition source returns those directly. A combination shares its image
+    set with another tuple when an extra condition is implied by, or paired
+    with, members that already cover exactly the same images.
+    """
+    members = combinations.combination_at(source_index)
+    if len(members) == 1:
+        return list(twin_of.get(condition_names[int(members[0])], []))
+    levels = combinations.levels
+    winner = frozenset(int(member) for member in members)
+    wanted_rows = np.sort(
+        np.asarray(combinations.image_rows_at(source_index), dtype=np.int64)
+    )
+    wanted_bytes = wanted_rows.tobytes()
+
+    def supersets(level: int) -> list[int]:
+        level_combinations = levels[level].combinations
+        offsets = levels[level].offsets
+        image_ids = levels[level].image_ids
+        found: list[int] = []
+        for row in range(level_combinations.shape[0]):
+            span = image_ids[offsets[row] : offsets[row + 1]]
+            if span.size < wanted_rows.size:
+                continue
+            probes = np.searchsorted(span, wanted_rows)
+            if (probes < span.size).all() and np.array_equal(span[probes], wanted_rows):
+                found.append(row)
+        return found
+
+    def level_span(level: int, row: int) -> np.ndarray:
+        return levels[level].image_ids[
+            levels[level].offsets[row] : levels[level].offsets[row + 1]
+        ]
+
+    twins: set[str] = set()
+    one_level_rows = supersets(0)
+    if len(members) == 2:
+        for left in range(len(one_level_rows)):
+            for right in range(left + 1, len(one_level_rows)):
+                a = int(levels[0].combinations[one_level_rows[left]][0])
+                b = int(levels[0].combinations[one_level_rows[right]][0])
+                if {a, b} == winner:
+                    continue
+                shared = np.intersect1d(
+                    level_span(0, one_level_rows[left]),
+                    level_span(0, one_level_rows[right]),
+                    assume_unique=True,
+                )
+                if shared.tobytes() == wanted_bytes:
+                    twins.add(" + ".join(condition_names[c] for c in sorted((a, b))))
+        return sorted(twins)
+
+    for pair_row in supersets(1):
+        pair_members = tuple(int(value) for value in levels[1].combinations[pair_row])
+        for column_row in one_level_rows:
+            column = int(levels[0].combinations[column_row][0])
+            if frozenset(pair_members) | {column} == winner:
+                continue
+            shared = np.intersect1d(
+                level_span(1, pair_row), level_span(0, column_row), assume_unique=True
+            )
+            if shared.tobytes() == wanted_bytes:
+                twins.add(
+                    " + ".join(
+                        condition_names[c] for c in sorted((*pair_members, column))
+                    )
+                )
+    return sorted(twins)
 
 
 def _collect_combination_fold_results(

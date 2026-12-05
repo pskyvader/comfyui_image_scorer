@@ -1,8 +1,23 @@
 # ComfyUI Image Scorer
 
-ComfyUI custom-node module for scoring generated images, comparing images in pairs, maintaining ranking history, browsing galleries, inspecting graph and latent maps, analyzing image attributes, preparing training data, and tuning ranking or prediction models.
-
 ## Goals
+
+### TL;DR
+
+- **What:** A ComfyUI node that predicts a user's subjective taste with a `0.0-1.0` / `0%-100%` score.
+- **Why:** ComfyUI had no direct way for a user to say “filter images based on what I subjectively like.”
+- **How:** Start with images, let the user express preference with as little manual work as possible, train a model from that input, then score new images with the trained model.
+- **Paramount constraint:** Minimize human input. Every extra comparison, click, or manual correction is a failure of the design unless it clearly buys enough predictive quality.
+
+### Core goal
+
+The main goal of this module is to give any ComfyUI user a practical way to define their own taste and apply it to generated images. A user starts with a group of images, expresses which images they prefer, and the system uses that input to train a model. The user can then use that model in a ComfyUI workflow to predict whether new images match their taste, expressed as a score from `0.0` to `1.0` (`0%` to `100%`).
+
+**Human efficiency is paramount.** The module should reach useful taste predictions with the least possible amount of human input. Pairwise comparison is the current, simple way to collect preference input, but it is a mechanism, not the goal. If a lower-effort method can teach the system the user's taste more efficiently, that method should be preferred over asking for more manual comparisons.
+
+All other behavior is in service of that goal. Visual analysis, galleries, graph and latent maps, training, model tuning, and administrative tools exist to make the taste model understandable, reproducible, and usable while reducing the manual work required from the user.
+
+### Supporting goals
 
 - Provide an efficient aesthetic-scoring node for ComfyUI workflows.
 - Preserve comparison history and reproducible ranking state.

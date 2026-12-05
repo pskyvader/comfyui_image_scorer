@@ -432,9 +432,6 @@ class ChainManager:
         ]
         self._reindex_link_history()
 
-    def link_exists_between(self, first: str, second: str) -> bool:
-        return first in self._worse_than[second] or second in self._worse_than[first]
-
     def can_reach(self, start: str, end: str) -> bool:
         return self._can_reach(start, end)
         # logger.info("build complete", start_timer=_start)
@@ -588,18 +585,6 @@ class ChainManager:
         ):
             return remove_id, keep_id
         return keep_id, remove_id
-
-    def _reassign_nodes(self, remove_id: int, keep_id: int) -> None:
-        with tqdm(
-            total=len(self._component_members.get(remove_id, [])),
-            desc="Reassigning nodes",
-            unit="node",
-            leave=False,
-            delay=3.0,
-        ) as pbar:
-            for node in self._component_members.get(remove_id, []):
-                self._node_component[node] = keep_id
-                pbar.update(1)
 
     def _absorb_removed_component(self, keep_id: int, remove_id: int) -> None:
         self._component_members[keep_id].extend(
@@ -796,31 +781,22 @@ class ChainManager:
                         upward_chains[succ] = src_path + [succ]
                         q.append(succ)
         logger.debug(f"Building unique chains...", start_timer=_start)
-        # Build unique chains and assign main chains
-        seen: dict[tuple[str, ...], int] = {}
-        next_id: int = 0
+        # Register unique candidate chains first, then assign main chains
+        candidates: dict[tuple[str, ...], list[str]] = {}
         assigned: set[str] = set()
 
         for top in self._top_nodes:
             down_chain = self._dedup_path(downward_chains[top])
             if down_chain and self.is_bottom(down_chain[-1]):
-                chain_key = tuple(down_chain)
-                if chain_key not in seen:
-                    seen[chain_key] = next_id
-                    self._chains[next_id] = down_chain
-                    next_id += 1
-                chain_id = seen[chain_key]
+                candidate_key = tuple(down_chain)
+                if candidate_key not in candidates:
+                    candidates[candidate_key] = down_chain
                 chain_len = len(down_chain)
                 for idx, node in enumerate(down_chain):
                     if (
                         len(upward_chains[node]) == idx + 1
                         and len(downward_chains[node]) == chain_len - idx
                     ):
-                        self._node_main_chain[node] = (chain_id, down_chain)
-                        self._node_chains[node] = {chain_id: True}
-                        self._node_to_chains.setdefault(node, []).append(
-                            (chain_id, down_chain)
-                        )
                         assigned.add(node)
 
         with tqdm(
@@ -830,7 +806,7 @@ class ChainManager:
             delay=3.0,
             mininterval=1.0,
         ) as pbar:
-            for n in self._all_filenames:
+            for n in sorted(self._all_filenames):
                 if n in assigned:
                     pbar.update(1)
                     continue
@@ -843,27 +819,34 @@ class ChainManager:
                     ]
                 else:
                     full = down_chain
-                chain_key = tuple(full)
-                if chain_key not in seen:
-                    seen[chain_key] = next_id
-                    self._chains[next_id] = full
-                    next_id += 1
-                chain_id = seen[chain_key]
-                self._node_main_chain[n] = (chain_id, full)
-                self._node_chains[n] = {chain_id: True}
-                self._node_to_chains.setdefault(n, []).append((chain_id, full))
+                candidate_key = tuple(full)
+                if candidate_key not in candidates:
+                    candidates[candidate_key] = full
                 pbar.update(1)
 
-        with tqdm(
-            total=len(self._chains),
-            desc="Setting common chains",
-            unit="chain",
-            delay=3.0,
-            mininterval=1.0,
-        ) as pbar:
-            for chain_id, chain in self._chains.items():
-                self._common_chains[chain_id] = (chain, True)
-                pbar.update(1)
+        ordered_chains: list[list[str]] = sorted(
+            candidates.values(), key=lambda c: (-len(c), c)
+        )
+        self._chains = {
+            chain_id: chain for chain_id, chain in enumerate(ordered_chains)
+        }
+
+        self._node_to_chains = {n: [] for n in self._all_filenames}
+        best_len: dict[str, int] = {}
+        best_id: dict[str, int] = {}
+        for chain_id, chain in self._chains.items():
+            self._common_chains[chain_id] = (chain, True)
+            chain_len = len(chain)
+            for node_id in chain:
+                self._node_to_chains[node_id].append((chain_id, chain))
+                if chain_len > best_len.get(node_id, -1):
+                    best_len[node_id] = chain_len
+                    best_id[node_id] = chain_id
+
+        for n in sorted(self._all_filenames):
+            chain_id = best_id[n]
+            self._node_main_chain[n] = (chain_id, self._chains[chain_id])
+            self._node_chains[n] = {chain_id: True}
 
         for chain_id, nodes in self._chains.items():
             main_nodes = [
@@ -877,10 +860,10 @@ class ChainManager:
 
         seen_main_chains: set[int] = set()
         for _, full_chain in self._node_main_chain.values():
-            chain_key: int = id(full_chain)
-            if chain_key in seen_main_chains:
+            main_key: int = id(full_chain)
+            if main_key in seen_main_chains:
                 continue
-            seen_main_chains.add(chain_key)
+            seen_main_chains.add(main_key)
             for position, node_id in enumerate(full_chain):
                 self._node_main_position[node_id] = position
 
@@ -924,6 +907,15 @@ class ChainManager:
 
     def get_node_known_worse_count(self, node_id: str) -> int:
         return self._node_known_worse.get(node_id, 0)
+
+    def get_reachability_bits(
+        self,
+    ) -> tuple[dict[str, int], list[int], list[int]]:
+        return (
+            dict(self._node_group),
+            list(self._better_group_bits),
+            list(self._worse_group_bits),
+        )
 
     def get_cascade_score(self, first: str, second: str) -> int:
         """Guaranteed new ordering facts from comparing two images."""

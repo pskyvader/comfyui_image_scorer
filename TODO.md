@@ -1,89 +1,135 @@
 # TODO
 
-## Status (2026-12-02)
+## Status (2026-12-04)
 
-The previous comparison, gallery and maps items are implemented and were removed. This file now tracks the experiments refactor only.
+This is an incomplete plan for the remaining work and still needs refinement. The module goal lives in `README.md`.
 
-## Current baseline
+## Design constraints for remaining work
 
-The partial refactor already on disk is the accepted starting point: `delete_loops.ipynb`, `experiments/_lib/{graph_ops,paths,loop_ops}.py`, `resolve_image_path` in `infrastructure/persistence/path_handler.py`, and the server handlers that call it. Do not redo or revert it.
+- Model readiness must be represented as **separate criteria and groups**, never as one combined score.
+- HPO output quality is not a readiness criterion. Readiness uses the final saved model and its diagnostics only.
+- Human-effort efficiency and the final trained model are owned by `README.md`; this file only sequences implementation work.
 
-`resolve_image_path` was introduced without verification. Before any code relies on it, verify that a correct score returns the computed path, a wrong or missing score falls back to the directory search, an unknown filename returns `None`, and the metadata-sync fallback at `path_handler.py:190` still works. Add a focused permanent test for these cases in the test phase.
+## Remaining work
 
-## Goal
+### 1. Define model-readiness criteria
 
-Reduce the seven experiment notebooks to five, make every notebook call functions instead of implementing them, reuse existing code instead of adding duplicates, remove dead code, and keep only the analysis output that is actually needed.
+Create separate readiness groups with independent pass/fail criteria and thresholds. Do not merge them into one scalar.
 
-## Final notebooks
+Candidate groups:
 
-1. `delete_high_comparison_files.ipynb` — keep all current tasks. Optimized, call-only. Output: progress bar and results text.
-2. `delete_loops.ipynb` — rename of `loop_detection.ipynb`, keep all current tasks. Optimized, call-only. Output: progress bar, results text, and the winner/loser image viewer.
-3. `add_informative_comparisons.ipynb` — rename of `depth_comparisons.ipynb`, redesigned as below. Output: progress bar, results text, and the winner/loser image viewer.
-4. `parameters_analysis.ipynb` — merge of `parameter_and_analysis_correlation.ipynb`, `prompt_score_analysis.ipynb` and `score_influence_threshold.ipynb`.
-5. `scores_analysis.ipynb` — from `random_order_scores.ipynb` plus the new score-form comparison.
+- **Held-out preference validation:** reserve comparison pairs from training and measure winner/loser prediction on them.
+- **Final objective metrics:** use the final saved model's regression/classification/ranking metrics from `model_trainer.py`; do not use HPO trial scores.
+- **Calibration:** measure whether predicted `0.0-1.0` scores match observed outcomes.
+- **Retrain stability:** compare validation metrics across recent trainings to detect plateau or regression.
+- **Freshness and drift:** track comparisons/images added since the saved model and changes in rule/feature fingerprints.
+- **Coverage:** check readiness across prompt, model, LoRA, style, component, and score groups instead of raw totals.
+- **Prediction confidence:** track how many existing and new images receive confident vs uncertain predictions.
+- **Score-form agreement:** compare predicted score with public, TrueSkill, and position signals.
+- **User-friction signals:** if recorded, use time per comparison, skips, undo, and refusal patterns.
+- **Training-cost estimate:** estimate the cost of the next full training and compare it with expected readiness gain.
+- **Persisted readiness state:** store per-group state such as `ready`, `needs_refine`, or `drifted` with model version and thresholds.
 
-## Kept and dropped tasks
+Deliverables:
 
-### `add_informative_comparisons.ipynb`
+- Config keys for each group's criteria.
+- A typed readiness result containing separate group outcomes.
+- Persistence through training diagnostics/model metadata.
+- No single readiness score.
 
-The old depth-1/depth-2 weighting is replaced. Measured on the live graph, 100% of depth-derived pairs are already in the same path and have a cascade score of zero, so they add no ordering facts. New rule: skip pairs where `are_in_same_path()` is true, rank the rest by `get_cascade_score()` above a configurable minimum, then keep the existing filters (pair not in DB, metadata present, both sigmas at least 2.5, skip only when both images have more than 15 comparisons). Default `DRY_RUN=True`. Keep the pair image viewer.
+### 2. Define information-value signals
 
-### `parameters_analysis.ipynb`
+Create separate signals for deciding what user action is worth requesting. Do not collapse them into one weighted score until their units and interactions are understood.
 
-- From the parameter notebook: keep sections 1, 2, 3, 5, 5b, 6, 7, 8, 9. Drop section 4 coverage and its table.
-- From the prompt notebook: keep sections 1, 3, 4, 4b, 5, 6, 7, 8. Drop section 2 rule state and section 9 caveats. Section 7's clustering must still run because section 8 needs it, but keep its scatter figure too.
-- From the influence notebook: keep every task. The best-combination image grid depends on the whole pipeline (conditions, combinations, twins, cache, influence, family threshold, chart data), so all computations stay.
-- Keep the four tables with no chart equivalent: `filter_comparison`, `comparison`, `cluster_summary`, `characteristics`. Drop `coverage`, `correlations`, `stratified`, `structure_correlations`.
+Candidate signals:
 
-### `scores_analysis.ipynb`
+- **Expected readiness gain:** estimate progress toward the readiness groups from step 1.
+- **Outcome uncertainty:** prefer comparisons whose result is genuinely uncertain.
+- **Model disagreement:** compare current model, previous model, and score forms.
+- **Expected sigma reduction:** estimate uncertainty drop from `update_ratings()` under both possible outcomes.
+- **Expected TrueSkill movement:** estimate conservative score change from the comparison.
+- **Expected public-score change:** estimate how much the target score would move.
+- **Component bridging:** prefer pairs from different graph components.
+- **Expected chain growth:** estimate whether a link can absorb a small chain into a longer one.
+- **Elimination value:** quantify how permanently a result rules out candidates.
+- **Coverage bonus:** prefer underrepresented prompt/model/LoRA/style/component groups.
+- **Score-form disagreement on the pair:** public vs TrueSkill vs position conflict.
+- **Visual-feature disagreement:** image metrics, face, pose, and attribute differences.
+- **Metadata disagreement:** model, LoRA, cfg, steps, scheduler, and prompt-structure differences.
+- **Influence-condition evidence:** use score-influence/twin-condition results to target property combinations.
+- **Cold-start model priors:** use existing models to pre-score new images and choose better first comparisons.
+- **Human-cost model:** assign different costs to comparison, confirm, rating, grouping, or correction actions.
+- **Noise risk:** penalize likely ties, near-duplicates, or redundant comparisons.
+- **Readiness-stop value:** give high value to comparisons likely to make further comparisons unnecessary.
+- **Recency:** use `last_compared_at` as a selection signal.
+- **Near-duplicate redundancy:** detect equivalent comparisons beyond exact pair identity.
 
-- First, before any other analysis, show a preview of the current public-score distribution from DB node values.
-- Keep sections 1, 2 and 3 of the old random-order notebook as prerequisites, plus sections 4b, 6, 7, 8, 9, 10 and 11. Drop section 4's summary table.
-- Give all kept panels a consistent score-form and measure name; the existing names are ambiguous.
-- New score-form comparison from DB node values: public multiplied by 100, TrueSkill scaled linearly so its dataset minimum becomes 0 and maximum becomes 100, and position score already 0-100. Three 2D histograms — public versus position, public versus TrueSkill, position versus TrueSkill — with one configurable bin count, default 25. Image grid of the images at the 25th, 50th and 75th percentile of each score form.
+Deliverables:
 
-## Output policy
+- Typed context object carrying the signals without turning them into a single scalar.
+- Separate grouping for graph signals, model signals, image/metadata signals, and cost signals.
+- Explicit decision rule for how groups interact: all gates, any gate, or priority order. This is unresolved.
 
-- No markdown cells, including the influence notebook's variable table.
-- Analysis notebooks: no `print` and no `logger.info`. Only figures, image grids and the four kept tables.
-- Writing notebooks: progress bars and results text only. Every loop uses `with tqdm(..., delay=3) as bar: for ... in bar`, never an inline bar.
-- All notebook code cells contain imports, configuration values and function calls only. No inline `def`, `class`, or analysis implementation.
+### 3. Design the readiness/training gate
 
-## Function placement
+Refine and implement how training runs relative to the comparison server.
 
-- Use `build_cli_deps()` directly. Do not add a separate experiment dependency builder.
-- `application/analysis/experiment_context.py` — frozen `ExperimentContext` plus a loader built from existing replay, rule and prompt readers.
-- `application/analysis/effect_tables.py` — correlation and full-versus-rule tables.
-- `domain/analysis/replay_statistics.py` — replay aggregation and band summaries.
-- `experiments/_lib/` — notebook-only glue for plotting, prompt clustering, graph maintenance and influence orchestration. Every helper takes data explicitly and has no notebook globals.
-- New helper functions are introduced only where no existing function can do the job. Reuse existing graph, rating, statistics, analysis, path and plotting functions first. Keep every new helper generic.
-- `resolve_image_path(filename, score=None)` belongs in `infrastructure/persistence/path_handler.py`. It composes `compute_path_from_filename` and `find_image_path`, and is used by the notebooks and by the two image handlers in `adapters/server/main.py`. Do not change either existing path function.
-- Keep `compute_path` (the `FilePort`/`FileManager` method) and `compute_path_from_filename` (the module-level implementation) as distinct names; do not rename either to match the other.
-- Split `PlotManager.plot_score_distribution` into `plot_score_histogram` and `plot_score_bucket_distribution`, keeping the original method as their composition so the training CLI stays unchanged. Use the histogram half for the score preview.
-- `plot_image_grid` replaces the inline pair and gallery viewers.
+Known steps that must be considered:
 
-## Structures
+- Add existing comparison records to vectors.
+- Analyze images with expensive models/GPU work.
+- Create split vectors and join them.
+- Apply vector filters and compression.
+- Run training.
+- Create metrics and trained object.
+- Save final model and diagnostics.
+- Optional HPO remains outside readiness.
 
-- `ExperimentContext` is shared by the two analysis notebooks; replay statistics derive from it.
-- `GraphSession` and a typed pair candidate are shared by the three writing notebooks.
-- A single module-wide structure is impossible: rating and prompt data, replay arrays, sparse condition bitmasks and graph proxies have different owners, keys, units and mutability, and graph work writes to the database while analysis is read-only. A union would carry irrelevant fields and break the proxy and layer ownership rules.
+Open questions to resolve before implementation:
 
-## Order of work
+- Training cadence after comparison batches.
+- Whether training runs in background or on demand.
+- How the comparison server receives readiness state.
+- Whether comparison stops automatically or becomes optional refinement.
+- How to avoid stale readiness after new images or new comparisons.
 
-1. Modify `AGENTS.md` and `TODO.md` only, then stop for approval. Do not touch any other file in this step.
-2. Verify the code already on disk before relying on it, starting with `resolve_image_path` and the `experiments/_lib` helpers. Do a read-only check first, then repair anything that fails. Do not read test files yet.
-3. Refactor: extract functions, finish the notebook merges and renames, apply the output policy. Do not read test files yet.
-4. Remove dead code across all `.py` files and notebooks, including the dense-only combination path. Re-verify references first. Do not read test files yet.
-5. Read the tests, delete tests of removed code, then modify the remaining tests.
-6. Add the focused `resolve_image_path` test and the raw versus optimized combination enumeration test on a synthetic 100-condition by 200-image matrix. Assert exact equality of full result sets at every level (combination tuples and sorted matching image IDs) and record wall time and peak memory. Report any gain.
-7. Run the suite and adjust as needed.
+### 4. Add an informative active-pairing phase
 
-Do not capture notebook output baselines.
+- Add a phase in `pair_active.py`/`phase_order.py` after `chain_small` and before `fallback`.
+- Reuse existing pair formation, existing-pair filtering, same-path filtering, and cascade shortlisting.
+- Feed the phase with the information signals from step 2.
+- Skip the phase when readiness groups say no more human comparison is needed.
+- Preserve existing phase behavior and phase metadata.
 
-## Over-maximum combinations
+### 5. Add model-assisted candidate generation
 
-Keep combinations above `MAX_MATCHING_IMAGES` as parents for deeper levels and exclude them from that level's analysis. Measure the alternative (flag and drop at that level) on the synthetic matrix and report any time or memory gain. Change the policy only if the gain is approved.
+- Use existing trained models to pre-score new images and seed first comparisons.
+- Prefer uncertain or high-disagreement candidates.
+- Treat predicted scores as priors, not ground truth for readiness.
+- Keep this separate from the information metric unless it lowers human cost.
 
-## Validation
+### 6. Add tests when implementing each step
 
-Use the ComfyUI virtual environment. Run the focused pytest suite, then `ruff check --select ARG,F401,SLF001 --target-version py313 .`, strict `pyright`, the architecture and database/proxy boundary tests, and the ComfyUI node registration smoke check.
+- Readiness group criteria and persistence tests.
+- Information-signal tests for each signal group.
+- Active-pairing phase tests.
+- Model-assisted candidate-selection tests.
+- Gate behavior tests for stale, ready, and drifted states.
+- Architecture and layer-boundary tests for new services.
+
+### 7. Final validation after implementation
+
+- `python -m pytest -q`
+- `ruff check --select ARG,F401,SLF001 --target-version py313 .`
+- strict `pyright`
+- ComfyUI node registration smoke check
+- Update `FUNCTION_INDEX.md` only after the live tree changes.
+
+## Explicitly unresolved
+
+- Which readiness groups are mandatory vs advisory.
+- Which threshold values to use.
+- How groups interact: gates, priority order, or separate reports.
+- Whether the comparison UI stops automatically when readiness is met.
+- Whether training is background, scheduled, or triggered by comparison batches.
+- Whether user-friction signals can be recorded without adding user-visible noise.

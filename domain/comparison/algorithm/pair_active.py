@@ -382,7 +382,7 @@ def phase_chain_middle(
     lru_size = int(config["ranking"]["lru_size"])
     pool.sort(key=_middle_anchor_key)
     pool = pool[:lru_size]
-    node_a: NodeProxy = random.choice(pool)
+    node_a: NodeProxy = pool[0]
     prefer_better_side: bool = node_a.known_better_count >= node_a.known_worse_count
     anchor_count: int = _middle_matching_count(node_a)
     opponents: list[NodeProxy] = [
@@ -396,11 +396,8 @@ def phase_chain_middle(
     ranked_opponents: list[NodeProxy] = [item[2] for item in ranked]
 
     pair_list: list[Pair] = form_candidate_pairs(node_a, ranked_opponents)
-    check_same_path: bool = True
-    if retry > _MAX_RETRIES:
-        check_same_path = False
     valid_pairs: list[Pair] = filter_existing_pairs(
-        pair_list, existing_pair_set, cg, check_same_path
+        pair_list, existing_pair_set, cg, True
     )
 
     if not valid_pairs:
@@ -410,9 +407,10 @@ def phase_chain_middle(
                 "no untested opponent for the middle anchor", start_timer=_start
             )
             return None
-        return phase_chain_middle(
+        result: Pair | None = phase_chain_middle(
             candidate_images, existing_pair_set, cg, pairing_processor, retry + 1
         )
+        return result
 
     shortlist: list[Pair] = shortlist_by_cascade(valid_pairs, cg)
     result: Pair | None = closest_score_pair(

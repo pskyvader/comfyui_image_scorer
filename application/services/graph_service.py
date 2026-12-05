@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import cast
-from tqdm import tqdm
 import time
 
 
 from ...core.observability.logger import get_logger, ModuleLogger
-from ...core.io.operations import read_json, write_json
 
 from ...domain.ports.repository import (
     ComparisonRow,
@@ -33,11 +31,6 @@ from ...domain.ports.graph import GraphStructure
 
 logger: ModuleLogger = get_logger(__name__)
 
-# Type aliases for chain mapping structures
-NodeTuple = tuple[NodeProxy, bool]
-ChainTuple = tuple[ChainProxy, list[NodeTuple]]
-ChainDict = dict[int, ChainTuple]
-
 
 class CrystalGraph:
     """Main graph API. All access through get_* methods returning proxy objects."""
@@ -51,9 +44,7 @@ class CrystalGraph:
     ) -> None:
         self._chain: ChainManager = ChainManager()
         self._node_data: dict[str, ImageRow] = {}
-        self._chain_map: dict[int, ChainDict] | None = None
         self._rebuilding: bool = False
-        self._creating_chain_map: bool = False
         self._image_repo = image_repo
         self._comparison_repo = comparison_repo
         self._parameter_repo = parameter_repo
@@ -76,12 +67,6 @@ class CrystalGraph:
     def _make_link(self, record: LinkRecord) -> LinkProxy:
         return LinkProxy(self._chain, record)
 
-    def read_json_file(self, path: str) -> dict[str, object]:
-        return read_json(path)
-
-    def write_json_file(self, path: str, data: dict[str, object]) -> None:
-        write_json(path, data)
-
     def get_chain_manager(self) -> ChainManager:
         """Return the chain manager for graph algorithms that need raw reachability."""
         return self._chain
@@ -90,12 +75,6 @@ class CrystalGraph:
     def is_loaded(self) -> bool:
         """Return whether this graph has been explicitly built from data."""
         return self._loaded
-
-    def get_node_chain_length(self, filename: str) -> int:
-        main: tuple[int, list[str]] | None = self._chain.get_node_main_chain(filename)
-        if main is None:
-            return 0
-        return len(main[1])
 
     def get_main_chain_member_count(self, chain_id: int) -> int:
         """Return how many nodes have ``chain_id`` as their main chain."""
@@ -144,8 +123,6 @@ class CrystalGraph:
 
         self._chain.build(comparisons, all_filenames=all_filenames)
         self._loaded = True
-        self._chain_map = None  # chain map will be rebuilt lazily
-        # self.get_chains_map()
         self._rebuilding = False
         logger.info("rebuild from database complete", start_timer=_start)
 
@@ -349,9 +326,6 @@ class CrystalGraph:
     def get_node_count(self) -> int:
         return len(self._chain.get_all_filenames())
 
-    def link_exists_between(self, a: str, b: str) -> bool:
-        return self._chain.link_exists_between(a, b)
-
     # -- Stats ----------------------------------------------------------
 
     def get_graph_stats(self) -> GraphStructure:
@@ -523,83 +497,3 @@ class CrystalGraph:
         self._node_data.clear()
         self._chain.clear_link_history()
         self._loaded = False
-
-    def get_chains_map(self) -> dict[int, ChainDict]:
-        if self._chain_map is not None:
-            return self._chain_map
-        if self._creating_chain_map:
-            time.sleep(1)
-            return self.get_chains_map()
-        self._creating_chain_map = True
-
-        min_chains: dict[int, list[str]] = self._chain.get_chains()
-
-        # Group chains by length
-        chain_map: dict[int, list[tuple[int, list[str]]]] = {}
-        i: int
-        chain: list[str]
-
-        for i, chain in min_chains.items():
-            length: int = len(chain)
-            if length not in chain_map:
-                chain_map[length] = []
-            chain_map[length].append((i, chain))
-
-        # Build main chains mapping
-        all_nodes: list[NodeProxy] = self.get_all_nodes()
-        main_chains: dict[int, list[str]] = {}
-        node: NodeProxy
-        main: tuple[int, list[str]] | None
-        chain_id: int
-        for node in all_nodes:
-            main = self._chain.get_node_main_chain(node.filename)
-            if main is not None:
-                chain_id = main[0]
-                if chain_id not in main_chains:
-                    main_chains[chain_id] = []
-                main_chains[chain_id].append(node.filename)
-
-        # Build final map
-        final_map: dict[int, ChainDict] = {}
-        errors: list[int] = []
-        chain_list: list[tuple[int, list[str]]]
-        local_main_chains: list[str]
-        chain_proxy: ChainProxy
-        final_chain: list[NodeTuple]
-        node_name: str
-        is_main_node: bool
-        node_proxy: NodeProxy
-        with tqdm(
-            chain_map.items(),
-            desc="Building final chain map",
-            total=len(chain_map),
-            unit="chain lengths",
-            delay=3.0,
-        ) as pbar:
-            for length, chain_list in pbar:
-                final_map[length] = {}
-                for chain_id, chain_nodes in chain_list:
-                    if chain_id not in main_chains:
-                        errors.append(chain_id)
-                        continue
-
-                    local_main_chains = main_chains[chain_id]
-                    chain_proxy = self._make_chain(chain_id, chain_nodes)
-
-                    final_chain = []
-                    for node_name in chain_nodes:
-                        is_main_node = node_name in local_main_chains
-                        node_proxy = self._make_node(node_name)
-                        final_chain.append((node_proxy, is_main_node))
-
-                    final_map[length][chain_id] = (chain_proxy, final_chain)
-
-        self._chain_map = final_map
-        if len(errors) > 0:
-            logger.warning(
-                f"Chain mapping completed with {len(errors)} non real main chains"
-                # f": {errors}"
-            )
-        self._creating_chain_map = False
-
-        return self._chain_map

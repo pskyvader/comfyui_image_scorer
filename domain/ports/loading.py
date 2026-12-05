@@ -124,7 +124,6 @@ class ModelTrainingService(Protocol):
     test_size: float | None
     early_stopping_rounds: int | None
     callbacks: list[Callable[..., object]] | None
-    plot_callback: object | None
 
     def r2_metric(
         self, y_true: npt.NDArray[np.float32], y_pred: npt.NDArray[np.float32]
