@@ -98,6 +98,7 @@ def selected_pairs(
 
 def show_selector(
     ranked: Sequence[tuple[NodeProxy, NodeProxy, int]],
+    cascade_ranges: Sequence[tuple[int, int]],
     path_for: Callable[[str], Path | str | None],
     image_size: int,
     ready_pairs: list[tuple[NodeProxy, NodeProxy]],
@@ -108,13 +109,14 @@ def show_selector(
     ] = {}
     rows: list[widgets.Widget] = []
 
-    for index, (loser, winner, cascade) in enumerate(ranked):
+    for index, (loser, winner, _cascade) in enumerate(ranked):
         left = thumbnail(loser.filename, path_for, image_size)
         right = thumbnail(winner.filename, path_for, image_size)
         if left is None or right is None:
             continue
+        low, high = cascade_ranges[index]
         info = widgets.HTML(
-            value=f"<b>Pair {index + 1}/{len(ranked)}</b> | cascade {cascade}"
+            value=f"<b>Pair {index + 1}/{len(ranked)}</b> | cascade {low}-{high}"
         )
         left_button = widgets.Button(description="image0 wins")
         right_button = widgets.Button(description="image1 wins")

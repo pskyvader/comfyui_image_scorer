@@ -348,6 +348,9 @@ class CrystalGraph:
     def get_cascade_score(self, first: str, second: str) -> int:
         return self._chain.get_cascade_score(first, second)
 
+    def get_cascade_range(self, first: str, second: str) -> tuple[int, int]:
+        return self._chain.get_cascade_range(first, second)
+
     # -- Repository facade (#47): the single DB-facing surface ----------
 
     def add_image(

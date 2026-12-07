@@ -364,8 +364,34 @@ def phase_chain_middle(
     closest-skill selector runs.
     """
     _start: float = time.perf_counter()
+    lru_size = int(config["ranking"]["lru_size"])
     total_images: int = cg.get_node_count()
-    middle_bound: int = total_images // 2
+
+    min_overall: dict[int, int] = {}
+    for node in candidate_images:
+        count = max(node.known_better_count, node.known_worse_count)
+        if count not in min_overall:
+            min_overall[count] = 0
+        min_overall[count] += 1
+
+    count_items = min_overall.items()
+    sorted_counts: list[tuple[int, int]] = sorted(count_items)
+    logger.debug(
+        f"distribution of max(known_better_count, known_worse_count): {min_overall}",
+        start_timer=_start,
+    )
+
+    # find the minimum count that has more than lru_size accumulated images below
+    accumulated = 0
+    min_count = total_images
+    for count, frequency in sorted_counts:
+        accumulated += frequency
+        if accumulated > lru_size:
+            min_count = count
+            break
+
+    middle_bound: int = min(total_images // 2, min_count)
+
     pool: list[NodeProxy] = []
     for node in candidate_images:
         if (
@@ -373,13 +399,16 @@ def phase_chain_middle(
             and node.known_worse_count <= middle_bound
         ):
             pool.append(node)
+    logger.info(
+        f"middle pool: {len(pool)} images, middle bound: {middle_bound}",
+        start_timer=_start,
+    )
     if len(pool) <= 1:
         logger.debug(
             f"{len(pool)} middle candidates remain, nothing to compare",
             start_timer=_start,
         )
         return None
-    lru_size = int(config["ranking"]["lru_size"])
     pool.sort(key=_middle_anchor_key)
     pool = pool[:lru_size]
     node_a: NodeProxy = pool[0]
@@ -396,8 +425,11 @@ def phase_chain_middle(
     ranked_opponents: list[NodeProxy] = [item[2] for item in ranked]
 
     pair_list: list[Pair] = form_candidate_pairs(node_a, ranked_opponents)
+    check_same_path: bool = True
+    if retry > _MAX_RETRIES:
+        check_same_path = False
     valid_pairs: list[Pair] = filter_existing_pairs(
-        pair_list, existing_pair_set, cg, True
+        pair_list, existing_pair_set, cg, check_same_path
     )
 
     if not valid_pairs:

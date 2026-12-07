@@ -286,6 +286,7 @@ def describe_pair(
         mu_skill=node_b.mu_skill, sigma_uncertainty=node_b.sigma_uncertainty
     )
     probability_a_beats_b = expected_win_probability(rating_a, rating_b)
+    cascade_range = cg.get_cascade_range(node_a.filename, node_b.filename)
 
     component_a = node_a.get_component()
     component_b = node_b.get_component()
@@ -344,4 +345,5 @@ def describe_pair(
         "single_loss_count": stats["single_loss_count"],
         "ready_count": stats["ready_count"],
         "probability_a_beats_b": round(probability_a_beats_b, 4),
+        "cascade_range": cascade_range,
     }

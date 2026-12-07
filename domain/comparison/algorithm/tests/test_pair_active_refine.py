@@ -91,6 +91,9 @@ class _Graph:
     def get_cascade_score(self, _first: str, _second: str) -> int:
         return 0
 
+    def get_cascade_range(self, _first: str, _second: str) -> tuple[int, int]:
+        return 0, 0
+
 
 def _nodes(stubs: list[_Stub]) -> list[NodeProxy]:
     return [cast("NodeProxy", stub) for stub in stubs]

@@ -32,6 +32,9 @@ class _Graph:
     def get_cascade_score(self, _first: str, _second: str) -> int:
         return 0
 
+    def get_cascade_range(self, _first: str, _second: str) -> tuple[int, int]:
+        return 0, 0
+
 
 def test_fallback_returns_only_candidate_nodes_and_skips_existing_pairs() -> None:
     candidates = _nodes(("anchor", 1), ("first", 2), ("next", 3))

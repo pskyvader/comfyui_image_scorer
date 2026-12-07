@@ -209,7 +209,8 @@ const CompareView = (() => {
                 } else {
                     medianPart = `${median.remaining_count.toLocaleString()} middle candidates left (at most ${median.est_comparisons_max} comparisons, middle bound ${median.middle_bound} = max proven better-or-worse per image)`;
                 }
-                line = `Chain middle - ${medianPart} - ${(median?.exited ?? 0).toLocaleString()} images ruled out - ${pair.total_nodes.toLocaleString()} images - ${pair.total_links.toLocaleString()} comparisons`;
+                const cascadeText = pair.cascade_range ? ` - cascade ${pair.cascade_range[0].toLocaleString()}-${pair.cascade_range[1].toLocaleString()}` : "";
+                line = `Chain middle - ${medianPart}${cascadeText} - ${(median?.exited ?? 0).toLocaleString()} images ruled out - ${pair.total_nodes.toLocaleString()} images - ${pair.total_links.toLocaleString()} comparisons`;
                 break;
             }
             case "refine":
@@ -280,6 +281,7 @@ const CompareView = (() => {
                         <tr class="h-6"><td class="text-gray-500 pr-4">Phase</td><td class="text-white font-bold">${phaseLabel(pair.phase)}</td></tr>
                         <tr class="h-6"><td class="text-gray-500 pr-4">Collapsible</td><td class="text-white">${pair.collapsible ? "yes" : "no"}</td></tr>
                         <tr class="h-6"><td class="text-gray-500 pr-4">Same Component</td><td class="text-white">${sameComponent}</td></tr>
+                        <tr class="h-6"><td class="text-gray-500 pr-4">Cascade Range</td><td class="text-white text-right font-mono">${pair.cascade_range ? `${pair.cascade_range[0].toLocaleString()}-${pair.cascade_range[1].toLocaleString()}` : ""}</td></tr>
                         <tr class="h-6"><td class="text-gray-500 pr-4">${winnerText} / right (${Math.round(probB * 100)}%)</td><td class="text-white text-right">left ${probA.toFixed(4)}</td></tr>
                         <tr class="h-6"><td class="text-gray-500 pr-4">Prediction Accuracy</td><td class="text-white text-right">${accuracyText()}</td></tr>
                         ${pair.median_status ? `

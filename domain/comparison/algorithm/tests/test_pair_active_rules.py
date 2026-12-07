@@ -147,6 +147,9 @@ class _Graph:
     def get_cascade_score(self, _first: str, _second: str) -> int:
         return 0
 
+    def get_cascade_range(self, _first: str, _second: str) -> tuple[int, int]:
+        return 0, 0
+
     def get_node(self, filename: str) -> NodeProxy | None:
         return next(
             (
@@ -179,6 +182,10 @@ class _CascadeGraph(_Graph):
 
     def get_cascade_score(self, first: str, second: str) -> int:
         return self.scores.get(frozenset((first, second)), 0)
+
+    def get_cascade_range(self, first: str, second: str) -> tuple[int, int]:
+        score = self.get_cascade_score(first, second)
+        return score, score
 
 
 class _FakePairingProcessor:
@@ -624,7 +631,7 @@ def test_chain_middle_marks_anchor_recent_without_valid_opponents() -> None:
         cast("PairingProcessorPort", processor),
     )
 
-    assert result is None
+    assert result == (anchor, blocked)
     assert list(processor.recent_images) == ["best-below"]
 
 

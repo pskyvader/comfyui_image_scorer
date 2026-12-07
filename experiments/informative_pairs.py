@@ -174,6 +174,7 @@ def rank_by_cascade(
     chain: ChainManager,
     min_cascade: int,
     keep_limit: int,
+    keep_higher: bool = True,
 ) -> list[tuple[NodeProxy, NodeProxy, int]]:
     scored: list[tuple[NodeProxy, NodeProxy, int]] = []
     highest_cascade = -1
@@ -188,7 +189,7 @@ def rank_by_cascade(
     if not scored:
         print(f"No pairs met the minimum cascade threshold of {min_cascade}.")
         print(f"Highest cascade score found: {highest_cascade}")
-    scored.sort(key=lambda row: row[2], reverse=True)
+    scored.sort(key=lambda row: row[2], reverse=keep_higher)
     return scored[:keep_limit]
 
 

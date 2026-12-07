@@ -339,6 +339,17 @@ def test_cascade_score_prefers_disjoint_reachability() -> None:
     assert cm.get_cascade_score("a", "x") > cm.get_cascade_score("b", "c")
 
 
+def test_cascade_range_reports_both_outcomes() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a", "b", "c"})
+
+    assert cm.get_cascade_score("b", "a") == 0
+    assert cm.get_cascade_range("b", "a") == (0, 2)
+
+
 def test_main_chain_positions_are_indexed_once() -> None:
     images = ["a", "b", "c", "d"]
     comparisons: list[ComparisonRow] = [
