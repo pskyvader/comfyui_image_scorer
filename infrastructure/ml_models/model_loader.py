@@ -246,7 +246,6 @@ class ModelLoader:
         self._hf_model_cache: dict[
             str, tuple[ComfyAttributeModel, int, ImageProcessor]
         ] = {}
-        self.cnn_model: object | None = None
         self.download_mode: bool = False
         self.prepare_config = config["prepare"]
 
@@ -269,7 +268,7 @@ class ModelLoader:
         batch profiling needs their own patcher and resolution rather than a
         borrowed one.
         """
-        model, _output_dim, processor = self.load_hf_vision_model(model_key)
+        model, _, processor = self.load_hf_vision_model(model_key)
         height, width = _processor_input_size(processor, model_key)
         return model.patcher, height, width
 

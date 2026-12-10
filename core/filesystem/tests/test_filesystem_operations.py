@@ -7,7 +7,6 @@ from comfyui_image_scorer.core.filesystem.operations import (
     delete_directory,
     delete_file,
     file_exists,
-    list_directory,
     make_directory,
     move_file,
 )
@@ -20,7 +19,6 @@ def test_path_helpers_round_trip(tmp_path: Path) -> None:
     dest = tmp_path / "moved" / "a.json"
 
     assert file_exists(str(source))
-    assert list_directory(str(source.parent)) == ["a.json"]
     assert move_file(source, dest)
     assert not source.exists()
     assert dest.is_file()

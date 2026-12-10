@@ -376,10 +376,10 @@ def phase_chain_middle(
 
     count_items = min_overall.items()
     sorted_counts: list[tuple[int, int]] = sorted(count_items)
-    logger.debug(
-        f"distribution of max(known_better_count, known_worse_count): {min_overall}",
-        start_timer=_start,
-    )
+    # logger.debug(
+    #     f"distribution of max(known_better_count, known_worse_count): {min_overall}",
+    #     start_timer=_start,
+    # )
 
     # find the minimum count that has more than lru_size accumulated images below
     accumulated = 0

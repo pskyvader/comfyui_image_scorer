@@ -56,13 +56,11 @@ class ModelTrainer:
     def __init__(self) -> None:
         self.training_model = None
         self.eval_metrics: list[Any] = []
-        # self.final_model = None
         self.n_estimators = None
         self.test_size = None
         self.early_stopping_rounds = None
         self.user_verbosity = config["training"]["verbosity"]
         self.callbacks = None
-        # self.transformer = PowerTransformer(method="yeo-johnson")
         self.result_metrics = {}
 
     def r2_metric(
@@ -312,27 +310,16 @@ class ModelTrainer:
 
         primary_metric = self.eval_metrics[0]
         if metric_dict and evaluation_results:
-            # print("metric and evaluation present", flush=True)
-            # print(
-            #     f"primary_metric: {primary_metric}, type: {type(primary_metric)}",
-            #     flush=True,
-            # )
-            # # print(f"execution: {primary_metric()}", flush=True)
-            # print("metric_dict.keys()", metric_dict.keys(), flush=True)
-            # print(f"evaluation_results.keys: {evaluation_results.keys()}", flush=True)
             self.result_metrics["curves"] = {}
 
             for dataset_name, metrics_dict in evaluation_results.items():
-                # print("dataset_name:", dataset_name, flush=True)
                 self.result_metrics["curves"][dataset_name] = {}
 
                 for metric_name, values in metrics_dict.items():
-                    # print("metric_name:", metric_name, flush=True)
                     self.result_metrics["curves"][dataset_name][metric_name] = values
 
             # Define main score = first metric in eval_metric list
             if primary_metric in metric_dict:
-                # print("primary metric present", primary_metric, flush=True)
                 self.result_metrics["score"] = metric_dict[primary_metric][-1]
                 self.result_metrics["primary_metric"] = primary_metric
 
@@ -478,8 +465,6 @@ class ModelTrainer:
                 index_list=index_list,
             )
 
-        # test_size = float(config["training"]["test_size"])
-        # test_size=config_dict.pop("test_size")
         self.create_training_model(config_dict)
 
         random_state = config["training"]["random_state"]
@@ -539,9 +524,6 @@ class ModelTrainer:
                 message=".*X does not have valid feature names.*",
             )
             y_pred = self.training_model.predict(x_test)
-
-        # print(f"y_test: {y_test[100:]}")
-        # print(f"y_pred: {y_pred[100:]}")
 
         self.create_metrics(y_test, np.asarray(y_pred), training_time)
 

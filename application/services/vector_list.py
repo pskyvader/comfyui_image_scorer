@@ -491,8 +491,6 @@ class VectorList:
                 f"invalid ids: {[(name,len(value)) for name,value in invalid_entries.items()]}"
             )
             example = list(invalid_entries.items())[0]
-            example = list(invalid_entries.items())[0]
-            # Avoid nested quote usage in f-strings for Python 3.10 compatibility
             cond = "raw ok" if example[1][0]["raw"] else "raw missing"
             vec_status = "vector ok" if example[1][0]["vector"] else "vector missing"
             logger.debug(

@@ -91,17 +91,17 @@ def run_full_vectors(deps: CLIDeps) -> int:
     return 0
 
 
-def run_scores(deps: CLIDeps, mode: str) -> int:
+def run_scores(deps: CLIDeps) -> int:
     logger.info("Building scores + comparisons...")
-    result = run_rebuild_scores_only(graph=deps.graph, mode=mode)
+    result = run_rebuild_scores_only(graph=deps.graph)
     logger.info("Scores done: %s", result)
     return 0
 
 
-def run_all(limit: int, batch: bool, mode: str, deps: CLIDeps) -> int:
+def run_all(limit: int, batch: bool, deps: CLIDeps) -> int:
     logger.info("Running full build pipeline (limit=%s, batch=%s)...", limit, batch)
     run_split_vectors(limit=limit, batch=batch, deps=deps)
     run_full_vectors(deps=deps)
-    run_scores(deps=deps, mode=mode)
+    run_scores(deps=deps)
     logger.info("Full pipeline done.")
     return 0

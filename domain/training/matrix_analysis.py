@@ -26,7 +26,6 @@ class MatrixAnalyzer:
         self.scores = scores
         self.text_data = text_data
         self.memory_limit = memory_limit
-        self.all_params: set[str] = set()
         self.param_id_map: dict[str, int] = {}
         self.param_list: list[str] = []
         self.matrix: dict[int, dict[int, list[float]]] = defaultdict(
@@ -132,7 +131,6 @@ class MatrixAnalyzer:
                     all_params_set = set(sorted(list(all_params_set))[:self.memory_limit])
                     break
 
-        self.all_params = all_params_set
         self.param_list = sorted(list(all_params_set))
         for idx, param in enumerate(self.param_list):
             self.param_id_map[param] = idx
@@ -248,4 +246,3 @@ class MatrixAnalyzer:
                 export_data_list.append({"parameters": f"{p1_param}|{p2_param}", **stats})
                 pbar.update(1)
         return export_data_list
-        logger.info("Exported %d cell statistics to %s", len(export_data_list), output_path)

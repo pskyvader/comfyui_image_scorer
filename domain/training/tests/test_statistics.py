@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 
@@ -11,7 +9,6 @@ from ..statistics import (
     correlation_with_ci,
     mann_whitney_pvalue,
     max_statistic_bootstrap,
-    standard_error,
 )
 
 
@@ -146,13 +143,6 @@ def test_correlation_with_ci_rejects_too_few_pairs() -> None:
 def test_correlation_with_ci_rejects_unknown_method() -> None:
     with pytest.raises(ValueError, match="unknown correlation method"):
         correlation_with_ci([1.0, 2.0, 4.0], [1.0, 3.0, 2.0], "kendall")
-
-
-def test_standard_error() -> None:
-    assert standard_error([1.0]) == 0.0
-    assert standard_error([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]) == pytest.approx(
-        math.sqrt(32.0 / 7.0 / 8.0)
-    )
 
 
 def _family(count: int, columns: int, seed: int) -> tuple[np.ndarray, np.ndarray]:

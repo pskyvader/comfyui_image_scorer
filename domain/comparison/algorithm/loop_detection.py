@@ -61,7 +61,6 @@ class PassResult:
     complete: bool
     residual_cyclic: int
     scc_stats: list[SccStat]
-    pruned_count: int
     pruned_canons: tuple[tuple[str, str], ...]
 
 
@@ -336,7 +335,6 @@ def run_cut_pass(
         complete=residual_cyclic == 0,
         residual_cyclic=residual_cyclic,
         scc_stats=scc_stats,
-        pruned_count=len(pruned_canons),
         pruned_canons=tuple(pruned_canons),
     )
 

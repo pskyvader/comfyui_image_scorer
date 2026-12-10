@@ -138,6 +138,11 @@ grid_base: MappingProxyType[str, GridCell] = MappingProxyType({
 })
 
 
+# Restoration note: the removed random-mutation condition was
+# `if random.random() < cell["random"]` (replace v with a random grid value); the
+# candidate-set alternatives were `{(higher), (lower)}` and, for floats,
+# `{float(higher), float(v), float(lower)}`. The live candidate construction in
+# around() always randomizes v and includes the current value, superseding them.
 def around(label: str, val: Union[int, float, None]) -> list[Union[int, float]]:
     cell = grid_base[label]
     if cell["type"] not in ("int", "float"):
@@ -155,9 +160,6 @@ def around(label: str, val: Union[int, float, None]) -> list[Union[int, float]]:
     lower = max(v * (1 - cell["step"]), vmin + cell["step"] / 10 if vmin == 0 else vmin)
     higher = min(v * (1 + cell["step"]), vmax)
 
-    # Random mutation based on probability
-    # if random.random() < cell["random"]:
-    # Mutation: replace v with random value
     if cell["type"] == "int":
         v = int(random.randint(int(vmin), int(vmax)))
     else:
@@ -178,9 +180,7 @@ def around(label: str, val: Union[int, float, None]) -> list[Union[int, float]]:
 
         # Uniqueness: Use set to dedup, then sort
         candidates = {(higher), (v), (lower)}
-        # candidates = {(higher), (lower)}
     if cell["type"] == "float":
-        # candidates = {float(higher), float(v), float(lower)}
         candidates = {float(higher), float(lower)}
         v_float = v
         v = int(v)
@@ -192,7 +192,6 @@ def around(label: str, val: Union[int, float, None]) -> list[Union[int, float]]:
 
         # Uniqueness: Use set to dedup, then sort
         candidates = {(higher), (v_float), (lower)}
-        # candidates = {(higher), (lower)}
     result = sorted(list(candidates), reverse=False)
     # Final check
     result = [x for x in result if vmin <= x <= vmax]

@@ -26,11 +26,9 @@ logger = get_logger(__name__)
 
 
 class FeatureInfo(TypedDict):
-    """Where one scalar feature sits inside its source vector."""
+    """Source vector of one scalar feature."""
 
     vector_name: str
-    position_in_vector: int
-    total_in_vector: int
 
 
 class VectorRange(TypedDict):
@@ -85,11 +83,7 @@ def get_feature_mapping_from_config() -> FeatureMapping:
         vector_ranges[vec_name] = entry
 
         for i in range(slot_size):
-            feature_to_vector[current_idx + i] = {
-                "vector_name": vec_name,
-                "position_in_vector": i,
-                "total_in_vector": slot_size,
-            }
+            feature_to_vector[current_idx + i] = {"vector_name": vec_name}
 
         current_idx += slot_size
 
@@ -118,11 +112,6 @@ class DataTransformer:
         """
         self.training_loader = training_loader
         self.model_trainer = model_trainer
-        feature_mapping = get_feature_mapping_from_config()
-        self.feature_to_vector: dict[int, FeatureInfo] = feature_mapping[
-            "feature_to_vector"
-        ]
-        self.vector_ranges: dict[str, VectorRange] = feature_mapping["vector_ranges"]
 
     def filter_low_comparisons(
         self,
@@ -188,13 +177,8 @@ class DataTransformer:
             return rule_cached
 
         # Build (x, y) from the keyed inputs without imposing any ordering.
-        # order: list[str] = list(scores_keyed.keys())
         # filter out scores for missing vectors
         order: list[str] = [fid for fid in scores_keyed.keys() if fid in vectors_keyed]
-
-        # logger.debug(
-        #     f"scores: {len(scores_keyed.keys())}, vectors: {len(vectors_keyed.keys())}, order: {len(order)}"
-        # )
 
         x = np.array([vectors_keyed[fid] for fid in order], dtype=np.float32)
         y = np.array([scores_keyed[fid] for fid in order], dtype=np.float32)
@@ -601,8 +585,6 @@ def _print_vector_summary(
                     kept_positions = [i - offset for i in kept_in_unit]
                     labels = [unit_labels_fn(p) for p in kept_positions]
                     logger.info("    unit %d: kept(%s)", ui, ", ".join(labels))
-                elif n_units > 1:
-                    pass  # skip units with nothing kept
             if kept_count == 0 and n_units == 1:
                 all_labels = [unit_labels_fn(p) for p in range(per_unit_size)]
                 logger.info("    Sub-features: %s", ", ".join(all_labels))

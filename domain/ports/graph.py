@@ -47,8 +47,6 @@ class CrystalGraphPort(Protocol):
 
     # -- Graph lifecycle ----------------------------------------------------
 
-    def is_loaded(self) -> bool: ...
-
     def rebuild_from_database(
         self,
         images: list[ImageRow] | None = None,

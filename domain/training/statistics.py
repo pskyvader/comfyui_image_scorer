@@ -17,7 +17,6 @@ resampling produces.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import sqrt
 from random import Random
 from collections.abc import Callable, Sequence
 from typing import Any, cast
@@ -25,6 +24,7 @@ from typing import Any, cast
 import numpy as np
 import numpy.typing as npt
 from scipy.stats import mannwhitneyu, pearsonr, spearmanr
+from tqdm import tqdm
 
 from ...core.configuration.settings import config
 
@@ -119,8 +119,8 @@ def max_statistic_bootstrap(
     without_count = row_count - with_count
     with_sum = present.T @ values
     without_sum = values.sum() - with_sum
-    observed = (
-        with_sum / np.maximum(with_count, 1) - without_sum / np.maximum(without_count, 1)
+    observed = with_sum / np.maximum(with_count, 1) - without_sum / np.maximum(
+        without_count, 1
     )
 
     generator = np.random.default_rng(seed)
@@ -169,7 +169,9 @@ def mann_whitney_pvalue(first: Sequence[float], second: Sequence[float]) -> floa
         return 1.0
     # scipy ships no complete stubs, so the result object is read through the
     # single attribute this call documents.
-    result = cast("Any", mannwhitneyu(list(first), list(second), alternative="two-sided"))
+    result = cast(
+        "Any", mannwhitneyu(list(first), list(second), alternative="two-sided")
+    )
     return float(result.pvalue)
 
 
@@ -241,23 +243,36 @@ def correlation_with_ci(
     rng = Random(seed)
     coefficients = np.empty(iterations, dtype=np.float64)
     filled = 0
-    while filled < iterations:
-        indices = [rng.randrange(count) for _ in range(count)]
-        sample_first = first[indices]
-        sample_second = second[indices]
-        if np.ptp(sample_first) == 0.0 or np.ptp(sample_second) == 0.0:
-            # A constant resample carries no rank information; skip rather than
-            # record a NaN that would poison the percentiles.
-            continue
-        if method == "pearson":
-            coefficients[filled] = float(
-                cast("tuple[float, float]", pearsonr(sample_first, sample_second))[0]
-            )
-        else:
-            coefficients[filled] = float(
-                cast("tuple[float, float]", spearmanr(sample_first, sample_second))[0]
-            )
-        filled += 1
+    with tqdm(
+        total=iterations,
+        desc=f"Processing {method} iterations",
+        unit="iterations",
+        position=1,
+        delay=3,
+        leave=False,
+    ) as pbar:
+        while filled < iterations:
+            pbar.update(1)
+            indices = [rng.randrange(count) for _ in range(count)]
+            sample_first = first[indices]
+            sample_second = second[indices]
+            if np.ptp(sample_first) == 0.0 or np.ptp(sample_second) == 0.0:
+                # A constant resample carries no rank information; skip rather than
+                # record a NaN that would poison the percentiles.
+                continue
+            if method == "pearson":
+                coefficients[filled] = float(
+                    cast("tuple[float, float]", pearsonr(sample_first, sample_second))[
+                        0
+                    ]
+                )
+            else:
+                coefficients[filled] = float(
+                    cast("tuple[float, float]", spearmanr(sample_first, sample_second))[
+                        0
+                    ]
+                )
+            filled += 1
 
     tail = (1.0 - confidence) / 2.0
     ci_low, ci_high = np.percentile(coefficients, [tail * 100.0, (1.0 - tail) * 100.0])
@@ -268,11 +283,3 @@ def correlation_with_ci(
         p_value=float(measured[1]),
         sample_count=count,
     )
-
-
-def standard_error(values: Sequence[float]) -> float:
-    """Sample standard error, returning 0.0 for fewer than two observations."""
-    array = np.asarray(values, dtype=np.float64)
-    if array.size < 2:
-        return 0.0
-    return float(sqrt(float(np.var(array, ddof=1)) / array.size))

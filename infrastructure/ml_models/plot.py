@@ -553,14 +553,13 @@ class PlotManager:
         ci_low: Sequence[float],
         ci_high: Sequence[float],
         q_values: Sequence[float] | None = None,
-        value_label: str = "Spearman rho (higher is stronger)",
-        title: str = "Feature correlation with score",
+        value_label: str = "link strength with score (higher is stronger)",
+        title: str = "How each feature moves with the score",
     ) -> None:
-        """Rank features by correlation with the score, with bootstrap intervals.
+        """Rank features by how strongly they move with the score.
 
-        A feature whose interval crosses zero has no measurable relationship at
-        this sample size, which the vertical line makes visible across all bars
-        instead of leaving it to be judged one bar at a time.
+        A feature whose range crosses zero has no clear link at this sample
+        size, which the vertical line makes visible across all bars.
         """
         if not labels:
             logger.info("No labels to plot")
@@ -594,7 +593,7 @@ class PlotManager:
             axis.text(
                 0.99,
                 0.02,
-                f"{significant}/{len(q_values)} features survive FDR q <= 0.05",
+                f"clear links after many checks: {significant}/{len(q_values)}",
                 transform=axis.transAxes,
                 ha="right",
                 fontsize=8,
@@ -605,14 +604,40 @@ class PlotManager:
         plt.show()
 
     @staticmethod
-    def plot_correlation_heatmap(
-        matrix: np.ndarray, labels: Sequence[str], title: str = "Feature redundancy"
+    def plot_paired_bars(
+        labels: Sequence[str],
+        first: Sequence[float],
+        second: Sequence[float],
+        first_label: str,
+        second_label: str,
+        value_label: str,
+        title: str,
     ) -> None:
-        """Show one correlation matrix as an annotated grid.
+        """Compare the same items under two score setups."""
+        if not labels:
+            logger.info("No labels to plot")
+            return
 
-        A full feature-by-feature table is unreadable at this scale, so this is
-        meant for the handful of features that actually track the score.
-        """
+        axis = plt.subplots(figsize=(11, max(4.0, 0.32 * len(labels))))[1]
+        positions = np.arange(len(labels))
+        width = 0.38
+        axis.barh(positions + width / 2, first, height=width, label=first_label, alpha=0.8)
+        axis.barh(positions - width / 2, second, height=width, label=second_label, alpha=0.8)
+        axis.axvline(0.0, color="black", linewidth=1.5)
+        axis.set_yticks(positions)
+        axis.set_yticklabels(labels, fontsize=8)
+        axis.set_xlabel(value_label)
+        axis.set_title(title)
+        axis.legend(fontsize=8, loc="lower right")
+        axis.grid(axis="x", linestyle=":", alpha=0.5)
+        plt.tight_layout()
+        plt.show()
+
+    @staticmethod
+    def plot_correlation_heatmap(
+        matrix: np.ndarray, labels: Sequence[str], title: str = "Feature overlap"
+    ) -> None:
+        """Show how similarly a small set of features moves across images."""
         size = len(labels)
         if size == 0 or matrix.shape != (size, size):
             logger.info("Heatmap needs a square matrix matching the labels")
@@ -637,7 +662,7 @@ class PlotManager:
                     fontsize=7,
                     color="white" if abs(value) > 0.55 else "black",
                 )
-        fig.colorbar(image, ax=ax, shrink=0.8, label="correlation")
+        fig.colorbar(image, ax=ax, shrink=0.8, label="how similarly they move")
         plt.tight_layout()
         plt.show()
 
@@ -708,10 +733,9 @@ class PlotManager:
     ) -> None:
         """Boxplot the score of detected against undetected images per detector.
 
-        The left/right panels were once driven by whole-image `left_hand` and
-        `right_hand` booleans that no longer exist; the caller now derives those
-        splits from landmark visibility and passes the lists in. A split with an
-        empty side is reported as such rather than plotted, because a boxplot of
+        The caller derives the pose, left-hand, and right-hand splits from
+        landmark visibility and passes the lists in. A split with an empty side
+        is reported as not comparable rather than plotted, because a boxplot of
         one group would read as a real comparison.
         """
         fig, axes = plt.subplots(1, 3, figsize=(15, 5), sharey=True)
@@ -737,15 +761,14 @@ class PlotManager:
             bp["boxes"][1].set_facecolor("lightcoral")
             # The shared helper owns the test and the minimum group size, so the
             # panel label and the module agree on what counts as comparable.
-            ax.set_title(
-                f"{name}\\nMann-Whitney p = "
-                f"{mann_whitney_pvalue(detected, undetected):.3g}"
-            )
+            chance = mann_whitney_pvalue(detected, undetected)
+            ax.set_title(f"{name}\nchance this gap is random: {chance:.3g}")
             ax.grid(axis="y", linestyle=":", alpha=0.4)
         axes[0].set_ylabel("Score (public score, 0-1)")
         fig.suptitle(
-            f"Score by detection presence (landmark visibility > {visibility_threshold})",
-            fontsize=13,
+            f"Score by detection presence (landmark visibility > {visibility_threshold})\n"
+            "box = middle half of scores; lines = usual range; lower chance means clearer gap",
+            fontsize=12,
         )
         plt.tight_layout()
         plt.show()

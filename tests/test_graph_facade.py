@@ -3,7 +3,7 @@ from typing import Any, cast
 
 import pytest
 
-from comfyui_image_scorer.core.filesystem.operations import file_exists, list_directory
+from comfyui_image_scorer.core.filesystem.operations import file_exists
 from comfyui_image_scorer.core.io.operations import read_json, write_json
 from comfyui_image_scorer.application.services.graph_service import CrystalGraph
 
@@ -40,19 +40,16 @@ def test_core_io_operations_round_trip(tmp_path: Path) -> None:
 
     assert file_exists(str(target))
     assert read_json(str(target)) == {"value": 3}
-    assert list_directory(str(target.parent)) == ["record.json"]
 
 
-def test_clearing_comparisons_unloads_graph() -> None:
+def test_clearing_comparisons_clears_graph() -> None:
     store = ComparisonStore()
     graph = CrystalGraph(comparison_repo=cast(Any, store))
     graph.rebuild_from_database(images=[], comparisons=[])
 
-    assert graph.is_loaded()
     graph.clear_all_comparisons()
 
     assert store.cleared
-    assert not graph.is_loaded()
     assert graph.get_node_count() == 0
     assert graph.get_link_count() == 0
 
@@ -100,11 +97,9 @@ def test_main_chain_member_count_reaches_chain_proxy() -> None:
     chain = chains[0]
     assert chain.length == 3
     assert chain.main_length == 3
-    assert [node.filename for node in chain.main_nodes] == ["a1", "a2", "a3"]
     midpoint = chain.main_node_at(1)
     assert midpoint is not None
     assert midpoint.filename == "a2"
     assert chain.main_node_at(3) is None
-    assert chain.is_main is True
     assert graph.get_main_chain_member_count(chain.id) == 3
     assert graph.get_main_chain_member_count(999) == 0

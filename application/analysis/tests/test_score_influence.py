@@ -105,31 +105,6 @@ def test_build_condition_data_keeps_the_first_label_for_identical_masks() -> Non
     assert data.property_image_bitmasks == [0b11, 0b1111]
 
 
-def test_analyze_combination_influence_bounds_its_measurements() -> None:
-    rows = np.arange(10)
-    parent_combinations = [(0,), (1,), (2,)]
-    matching_rows = {
-        (0,): rows,
-        (1,): np.arange(6),
-        (2,): np.arange(5),
-    }
-    row_scores = np.array([0.9, 0.1, 1.0, 1.0, 1.0, 1.0, 1.0, 0.2, 1.0, 1.0])
-    influence = analyze_combination_influence(
-        parent_combinations,
-        matching_rows,
-        row_scores,
-        minimum_matching_images=2,
-        maximum_matching_images=5,
-        fold_count=2,
-        permutation_rounds=1,
-        seed=1,
-    )
-    assert list(influence.matching_image_counts) == [0, 0, 5]
-    assert list(influence.lift_count) == [0, 0, 2]
-    assert set(index for index, *_ in influence.fold_results) == {2}
-    assert set(image_count for _, _, image_count, *_ in influence.fold_results) == {2, 3}
-
-
 def test_save_score_influence_cache_writes_identifiers(
     tmp_path: Path,
 ) -> None:

@@ -16,10 +16,6 @@ def file_exists(path: str) -> bool:
     return Path(path).is_file()
 
 
-def list_directory(path: str) -> list[str]:
-    return [entry.name for entry in Path(path).iterdir() if entry.is_file()]
-
-
 def make_directory(path: str) -> None:
     Path(path).mkdir(parents=True, exist_ok=True)
 

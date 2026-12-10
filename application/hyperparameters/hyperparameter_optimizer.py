@@ -42,10 +42,6 @@ class HpoState(TypedDict):
     used_keys: list[str]
 
 
-# Guard to prevent re-entrant or concurrent HPO loop runs. The HPO loop must
-# be started explicitly and may not be invoked more than once at a time.
-
-
 def generate_random_config() -> dict[str, float | int]:
     cfg: dict[str, float | int] = {"best_score": -1000000.0, "training_time": 0.0}
     for key, cell in grid_base.items():
@@ -56,44 +52,11 @@ def generate_random_config() -> dict[str, float | int]:
     return cfg
 
 
-def generate_fastest_setup() -> dict[str, float | int]:
-    """Generates a config likely to be fast (fewer estimators, shallow trees)."""
-    cfg: dict[str, float | int] = {"best_score": -1000000.0, "training_time": 99999.0}
-    force_max = {
-        "min_child_samples",
-        "reg_alpha",
-        "reg_lambda",
-        "min_split_gain",
-        "learning_rate",
-    }
-    for key, cell in grid_base.items():
-        cell_min = float(cell.get("min", 0))
-        cell_max = float(cell.get("max", 0))
-        if cell.get("type") == "int":
-            cfg[key] = int(cell_max if key in force_max else cell_min)
-        else:
-            cfg[key] = float(cell_max if key in force_max else cell_min)
-    return cfg
-
-
-def generate_slowest_setup() -> dict[str, float | int]:
-    """Generates a config likely to be slow (max estimators, deep trees)."""
-    cfg: dict[str, float | int] = {"best_score": -1000000.0, "training_time": 99999.0}
-    force_min = {
-        "min_child_samples",
-        "reg_alpha",
-        "reg_lambda",
-        "min_split_gain",
-        "learning_rate",
-    }
-    for key, cell in grid_base.items():
-        cell_min = float(cell.get("min", 0))
-        cell_max = float(cell.get("max", 0))
-        if cell.get("type") == "int":
-            cfg[key] = int(cell_min if key in force_min else cell_max)
-        else:
-            cfg[key] = float(cell_min if key in force_min else cell_max)
-    return cfg
+# Removed generate_fastest_setup/generate_slowest_setup: they pinned
+# min_child_samples, reg_alpha, reg_lambda, min_split_gain, and learning_rate to
+# the grid max/min respectively, set other keys to the opposite extreme, and
+# seeded training_time to 99999.0. Their only caller was reset_hyperparameters,
+# which is gone; HPO state now comes from training.top1..topN via _load_state.
 
 
 def crossover_config(cfg1: dict[str, float | int], cfg2: dict[str, float | int]) -> dict[str, float | int]:
@@ -126,23 +89,6 @@ def _save_state(state: HpoState) -> None:
         data[f"top{i + 1}"] = state["configs"][i]
     data["used_keys"] = state["used_keys"]
     config.save_section("training", data)
-
-
-def reset_hyperparameters() -> HpoState:
-    seeds = [
-        generate_random_config(),
-        generate_random_config(),
-        generate_slowest_setup(),
-        generate_fastest_setup(),
-        generate_random_config(),
-    ]
-    num_configs = _num_configs()
-    while len(seeds) < num_configs:
-        seeds.append(generate_random_config())
-    configs = seeds[:num_configs]
-    state: HpoState = {"configs": configs, "step": 0, "cycle": 0, "used_keys": []}
-    _save_state(state)
-    return state
 
 
 def load_training_data(
@@ -358,7 +304,7 @@ def hpo_cycle(
         or len(state.get("configs", [])) != num_configs
     ):
         raise RuntimeError(
-            "HPO state missing or invalid. Call reset_hyperparameters() to initialize."
+            "HPO state missing or invalid. Check training.top1..topN in the training config."
         )
 
     configs = state["configs"]

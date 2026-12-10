@@ -16,11 +16,7 @@ import numpy as np
 import pytest
 
 from .. import frequent_combinations as frequent_combinations_module
-from ..frequent_combinations import (
-    create_qualifying_extension_mask,
-    generate_combinations,
-    generate_combinations_sparse,
-)
+from ..frequent_combinations import generate_combinations_sparse
 
 
 def _matrix() -> np.ndarray:
@@ -93,49 +89,6 @@ def test_sparse_children_of_wide_parents_rescue_and_dedupe(
         summary = json.load(source)
     assert summary["combination_count"] == 2
     assert summary["image_id_count"] == 6
-
-
-def test_create_qualifying_extension_mask_respects_minimum_and_order() -> None:
-    shared = np.array([[5, 3, 2], [5, 3, 2]])
-    mask = create_qualifying_extension_mask(
-        shared,
-        np.array([1, 0]),
-        np.arange(3),
-        minimum_matching_images=2,
-    )
-    # The count-5 column survives under sparse seeding; ordering exempts it here.
-    assert list(np.nonzero(mask)[1]) == [2, 1, 2]
-
-
-def _unused_finder(*_args: object, **_kwargs: object) -> tuple[np.ndarray, np.ndarray]:
-    return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
-
-
-def test_dense_level_one_drops_full_coverage_and_ignores_the_maximum(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        frequent_combinations_module, "analysis_dir", tmp_path
-    )
-    matrix = np.zeros((7, 3), dtype=bool)
-    matrix[0:3, 0] = True
-    matrix[2:7, 1] = True
-    matrix[:, 2] = True
-    combinations, matching_rows = generate_combinations(
-        matrix,
-        np.arange(7),
-        max_combination_size=1,
-        combination_finder=_unused_finder,
-        minimum_matching_images=2,
-        maximum_matching_images=2,
-    )
-    # Column 0 exceeds the maximum but has legal children, column 1 is over the
-    # maximum, and column 2 matches every image.
-    assert [tuple(combination) for combination in combinations] == [(0,), (1,)]
-    assert [sorted(rows.tolist()) for rows in matching_rows] == [
-        [0, 1, 2],
-        [2, 3, 4, 5, 6],
-    ]
 
 
 def _wide_matrix() -> np.ndarray:

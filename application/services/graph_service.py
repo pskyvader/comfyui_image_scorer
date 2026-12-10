@@ -49,9 +49,6 @@ class CrystalGraph:
         self._comparison_repo = comparison_repo
         self._parameter_repo = parameter_repo
         self._cache = cache
-        self._loaded: bool = False
-        # Selection working memory (#49/#50): replaces the former module-level
-        # _skip_before/_existing_pairs/_last_chains_index globals.
         self._skip_before: int = 0
         self._existing_pairs: set[tuple[str, str]] = set()
 
@@ -70,11 +67,6 @@ class CrystalGraph:
     def get_chain_manager(self) -> ChainManager:
         """Return the chain manager for graph algorithms that need raw reachability."""
         return self._chain
-
-    # -- Lifecycle ------------------------------------------------------
-    def is_loaded(self) -> bool:
-        """Return whether this graph has been explicitly built from data."""
-        return self._loaded
 
     def get_main_chain_member_count(self, chain_id: int) -> int:
         """Return how many nodes have ``chain_id`` as their main chain."""
@@ -122,7 +114,6 @@ class CrystalGraph:
             all_filenames.add(comp["filename_b"])
 
         self._chain.build(comparisons, all_filenames=all_filenames)
-        self._loaded = True
         self._rebuilding = False
         logger.info("rebuild from database complete", start_timer=_start)
 
@@ -499,4 +490,3 @@ class CrystalGraph:
         self._chain.build([], all_filenames=set())
         self._node_data.clear()
         self._chain.clear_link_history()
-        self._loaded = False

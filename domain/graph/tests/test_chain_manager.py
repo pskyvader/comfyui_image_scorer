@@ -293,21 +293,6 @@ def test_main_chain_member_count_matches_main_chain_assignment() -> None:
     assert cm.get_main_chain_member_count(999) == 0
 
 
-def test_are_in_same_path_matches_bidirectional_reachability() -> None:
-    comparisons: list[ComparisonRow] = [
-        {"filename_a": "a", "filename_b": "b", "winner": "a"},
-        {"filename_a": "b", "filename_b": "c", "winner": "b"},
-        {"filename_a": "x", "filename_b": "y", "winner": "x"},
-    ]
-    filenames = {"a", "b", "c", "x", "y", "isolated"}
-    cm = _build_manager(comparisons, all_filenames=filenames)
-
-    for start in filenames:
-        for end in filenames:
-            expected = cm.can_reach(start, end) or cm.can_reach(end, start)
-            assert cm.are_in_same_path(start, end) is expected
-
-
 def test_apply_link_returns_the_record_it_touched() -> None:
     """Re-applying a pair must return that pair's record, not the newest one."""
     cm = ChainManager()

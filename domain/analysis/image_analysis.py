@@ -108,7 +108,6 @@ class ImageAnalysis(ImageVector):
             batch_sizer_factory=batch_sizer_factory,
         )
         self.raw_data: list[ImageEntry] = raw_data
-        self.processed_data: list[ImageEntry] = []
         self._cache = cache
         self._mediapipe = MediaPipeAnalyzer(mediapipe)
         self._face_attr = FaceAttributeAnalyzer(model_loader)
@@ -465,8 +464,6 @@ class ImageAnalysis(ImageVector):
             # shape falls back to unit weight rather than failing the build.
             w = float(weight) if isinstance(weight, int | float | str) else 1.0
             lora = {lora: w}
-        else:
-            lora = entry.get("lora")
         if lora is not None:
             entry["lora"] = lora
         entry.pop("lora_weight", None)
@@ -537,11 +534,5 @@ class ImageAnalysis(ImageVector):
 
         for entry in result:
             self._cache.set(f"analysis:{entry[3]}", entry)
-
-        self.processed_data = [
-            entry
-            for id in self.path_list.keys()
-            if (entry := self._cached_entry(id)) is not None
-        ]
 
         return result

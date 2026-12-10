@@ -298,33 +298,6 @@ def submit_comparison():
     return result
 
 
-@ranking_bp.route("/sync-all", methods=["POST"])
-def sync_all_to_json():
-    _start = time.perf_counter()
-    deps = get_server_deps()
-    images = [node.data for node in deps.graph.get_all_nodes()]
-    all_comparisons = [link.data for link in deps.graph.get_all_links()]
-    count = 0
-    errors = 0
-    for img in images:
-        success = deps.path_resolver.sync_image_metadata_to_json(
-            filename=img["filename"],
-            score=float(img["score"]),
-            rating_mu=float(img["rating_mu"]),
-            rating_sigma=float(img["rating_sigma"]),
-            comparison_count=int(img["comparison_count"]),
-            all_comparisons=all_comparisons,
-        )
-        if success:
-            count += 1
-        else:
-            errors += 1
-    result = jsonify(
-        {"status": "success", "synced_count": count, "error_count": errors}
-    )
-    return result
-
-
 def register_ranking_routes(app: Flask, deps: ServerDeps) -> None:
     app.extensions["server_deps"] = deps
     app.register_blueprint(ranking_bp)

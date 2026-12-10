@@ -152,24 +152,6 @@ def same_component(
     return None
 
 
-def find_common_chain_id(
-    node_chains: dict[int, bool],
-    other_chains: dict[int, bool],
-) -> int | None:
-    with tqdm(
-        total=len(node_chains),
-        desc="Finding common chain",
-        unit="chain",
-        leave=False,
-        delay=3.0,
-    ) as pbar:
-        for chain_id in node_chains:
-            if chain_id in other_chains:
-                return chain_id
-            pbar.update(1)
-    return None
-
-
 # ------------------------------------------------------------------
 # Tarjan SCC (cycle condensation)
 # ------------------------------------------------------------------
@@ -307,8 +289,6 @@ class ChainManager:
         self._component_members: dict[int, list[str]] = {}
 
         self._all_filenames: set[str] = set()
-        self._node_pos: dict[str, int] = {}
-        self._chain_end_at: dict[str, set[int]] = {}
         self._built_at: datetime | None = None
 
         self._chains: dict[int, list[str]] = {}
@@ -322,9 +302,6 @@ class ChainManager:
         self._node_group: dict[str, int] = {}
         self._better_group_bits: list[int] = []
         self._worse_group_bits: list[int] = []
-
-        self._common_chains: dict[int, tuple[list[str], bool]] = {}
-        self._node_chains: dict[str, dict[int, bool]] = {}
 
         self._link_history: list[LinkRecord] = []
         self._history_index: dict[tuple[str, str], int] = {}
@@ -431,10 +408,6 @@ class ChainManager:
             for index, comp in enumerate(comparisons)
         ]
         self._reindex_link_history()
-
-    def can_reach(self, start: str, end: str) -> bool:
-        return self._can_reach(start, end)
-        # logger.info("build complete", start_timer=_start)
 
     def _reset_adjacency(self) -> None:
         self._better_than.clear()
@@ -636,7 +609,6 @@ class ChainManager:
         _start: float = time.perf_counter()
         self._node_main_chain = {}
         self._chains = {}
-        self._node_chains = {}
         self._main_chain_nodes = {}
         self._main_chain_member_count = {}
         self._node_main_position = {}
@@ -835,7 +807,6 @@ class ChainManager:
         best_len: dict[str, int] = {}
         best_id: dict[str, int] = {}
         for chain_id, chain in self._chains.items():
-            self._common_chains[chain_id] = (chain, True)
             chain_len = len(chain)
             for node_id in chain:
                 self._node_to_chains[node_id].append((chain_id, chain))
@@ -846,7 +817,6 @@ class ChainManager:
         for n in sorted(self._all_filenames):
             chain_id = best_id[n]
             self._node_main_chain[n] = (chain_id, self._chains[chain_id])
-            self._node_chains[n] = {chain_id: True}
 
         for chain_id, nodes in self._chains.items():
             main_nodes = [
@@ -966,22 +936,9 @@ class ChainManager:
             return nodes[position]
         return None
 
-    def get_min_chain_count(self) -> int:
-        return len(self._chains)
-
     # ==================================================================
     # Reachability
     # ==================================================================
-
-    def _quick_reject(self, start: str, end: str) -> str | None:
-        reject: str | None = self._quick_reject_shared(start, end)
-        if reject is not None:
-            return reject
-        if not self._worse_than.get(start):
-            return "start has no outgoing"
-        if not self._better_than.get(end):
-            return "end has no incoming"
-        return None
 
     def _quick_reject_shared(self, start: str, end: str) -> str | None:
         if start not in self._all_filenames or end not in self._all_filenames:
@@ -1017,64 +974,3 @@ class ChainManager:
             self._better_group_bits[start_group] & end_bit
             or self._worse_group_bits[start_group] & end_bit
         )
-
-    def _bfs_search(
-        self,
-        start: str,
-        end: str,
-        max_depth: int,
-    ) -> bool:
-        visited: set[str] = set()
-        queue: deque[tuple[str, int]] = deque([(start, 0)])
-        while queue:
-            current, depth = queue.popleft()
-            if depth >= max_depth:
-                continue
-            children = self._worse_than.get(current, [])
-            with tqdm(
-                total=len(children),
-                desc="BFS search",
-                unit="edge",
-                leave=False,
-                delay=3.0,
-            ) as pbar:
-                for w in children:
-                    if w == end:
-                        return True
-                    if w not in visited:
-                        visited.add(w)
-                        queue.append((w, depth + 1))
-                    pbar.update(1)
-        return False
-
-    def _can_reach(
-        self,
-        start: str,
-        end: str,
-    ) -> bool:
-        _start = time.perf_counter()
-        max_depth = 3  # default depth limit for BFS search
-        reject: str | None = self._quick_reject(start, end)
-        if reject is not None:
-            return False
-        if start == end:
-            return True
-        same_chain, _ = self._check_same_chain(start, end)
-        if same_chain:
-            logger.debug(f"can reach (same chain)", start_timer=_start)
-            return True
-        found: bool = self._bfs_search(start, end, max_depth)
-        return found
-
-    def _check_same_chain(self, u: str, v: str) -> tuple[bool, bool]:
-        node_chains = self._node_chains.get(u)
-        other_chains = self._node_chains.get(v)
-        if not node_chains or not other_chains:
-            return (False, False)
-        common_id: int | None = find_common_chain_id(node_chains, other_chains)
-        if common_id is None:
-            return (False, False)
-        common_chain: list[str] = self._common_chains[common_id][0]
-        u_position = common_chain.index(u)
-        v_position = common_chain.index(v)
-        return (True, u_position < v_position)

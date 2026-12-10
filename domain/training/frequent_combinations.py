@@ -1279,7 +1279,7 @@ def generate_combinations_sparse(
     """
     image_property_matrix = np.asarray(image_property_matrix, dtype=bool)
     image_row_ids = np.asarray(image_row_ids)
-    image_count, property_count = image_property_matrix.shape
+    image_count = image_property_matrix.shape[0]
     if len(image_row_ids) != image_count:
         raise ValueError("image_row_ids must have one ID for each image row.")
     if max_combination_size < 1:
@@ -1308,7 +1308,6 @@ def generate_combinations_sparse(
     row_sort_order = np.argsort(image_row_ids)
     sorted_image_ids = image_row_ids[row_sort_order]
     count_dtype = np.min_scalar_type(image_count)
-    property_columns = np.arange(property_count, dtype=np.int64)
     level_results = [
         _seed_sparse_level(
             image_property_matrix,

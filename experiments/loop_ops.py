@@ -23,11 +23,10 @@ def cut_filenames_and_titles(
     max_removals: int,
     public_scores: Mapping[str, float],
     db_scores: Mapping[str, float],
+    score_form: str = "",
 ) -> tuple[list[str], list[str]]:
     shown = entries[:show_top] if show_top > 0 else entries
-    apply_count = (
-        len(entries) if max_removals <= 0 else min(max_removals, len(entries))
-    )
+    apply_count = len(entries) if max_removals <= 0 else min(max_removals, len(entries))
     filenames: list[str] = []
     titles: list[str] = []
     for row_index, cut in enumerate(shown):
@@ -44,7 +43,7 @@ def cut_filenames_and_titles(
         for column, filename in enumerate((winner, loser)):
             label, _color = SIDE_STYLES[column]
             title = (
-                f"{label} | public={public_scores.get(filename, 0.0):.3f} "
+                f"{label} | {score_form} Score={public_scores.get(filename, 0.0):.3f} "
                 f"(db={db_scores.get(filename, 0.0):.3f})\n{filename}"
             )
             filenames.append(filename)

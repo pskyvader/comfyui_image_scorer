@@ -51,7 +51,6 @@ class ImageVector:
         self.name = name
         self.model_key = model_key
         self.slot_size = slot_size
-        self.image_list: dict[str, Image.Image] = {}
         self.path_list: dict[str, str] = {}
         self.vector_list: vectorDict = {}
         self.model: VisionModel | None = None

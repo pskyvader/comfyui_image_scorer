@@ -22,7 +22,6 @@ from ...domain.analysis.image_analysis import ImageAnalysis
 from ...domain.analysis.trueskill import (
     replay_ratings,
     public_score_from_rating,
-    trueskill_score_from_rating,
 )
 from ...domain.ports.loading import BatchSizerFactory, MapsProvider, ModelLoader
 from ...domain.ports.cache import CacheProvider
@@ -190,10 +189,9 @@ def build_full_files(
     }
 
 
-def run_rebuild_scores_only(graph: Any, mode: str = "public") -> dict[str, Any]:
+def run_rebuild_scores_only(graph: Any) -> dict[str, Any]:
     graph.rebuild_from_database()
     rows = [link.data for link in graph.get_all_links()]
-    # logger.debug(f"links: {len(rows)}")
 
     comparisons = [
         {
@@ -209,11 +207,13 @@ def run_rebuild_scores_only(graph: Any, mode: str = "public") -> dict[str, Any]:
 
     replayed = replay_ratings(rows, order="default")
 
-    score_function = (
-        public_score_from_rating if mode == "public" else trueskill_score_from_rating
-    )
+    # Removed `mode`: it selected the score form written to scores.jsonl. Only
+    # "public" was reachable from CLI; the trueskill branch would have used
+    # trueskill_score_from_rating. "position" was not offered because
+    # NodeProxy.position_score is a chain-rank signal.
     scores = [
-        {fid: score_function(rating)} for fid, (rating, _count) in replayed.items()
+        {fid: public_score_from_rating(rating)}
+        for fid, (rating, _count) in replayed.items()
     ]
     write_single_jsonl(scores_file, scores)
 

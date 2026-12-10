@@ -56,7 +56,6 @@ class FaceAttributeAnalyzer:
     def __init__(self, model_loader: ModelLoader) -> None:
         self._model_loader = model_loader
         self._model: AttributeModel | None = None
-        self._output_dim: int = 0
         self._processor: ImageProcessor | None = None
         self._lock = threading.Lock()
 
@@ -66,11 +65,10 @@ class FaceAttributeAnalyzer:
         with self._lock:
             if self._model is not None:
                 return
-            model, output_dim, processor = self._model_loader.load_hf_vision_model(
+            model, _, processor = self._model_loader.load_hf_vision_model(
                 self.MODEL_KEY
             )
             self._model = model
-            self._output_dim = output_dim
             self._processor = processor
 
     def predict_batch(
@@ -132,17 +130,15 @@ class NSFWAnalyzer:
     def __init__(self, model_loader: ModelLoader) -> None:
         self._model_loader = model_loader
         self._model: AttributeModel | None = None
-        self._output_dim: int = 0
         self._processor: ImageProcessor | None = None
 
     def _ensure_loaded(self) -> None:
         if self._model is not None:
             return
-        model, output_dim, processor = self._model_loader.load_hf_vision_model(
+        model, _, processor = self._model_loader.load_hf_vision_model(
             self.MODEL_KEY
         )
         self._model = model
-        self._output_dim = output_dim
         self._processor = processor
 
     def predict_batch(self, imgs: Sequence[Image.Image]) -> list[float]:

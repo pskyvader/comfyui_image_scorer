@@ -102,9 +102,7 @@ def collect_valid_files(
     file_list: list[tuple[str, str]] = list(files)
     collected: list[CollectedFile | None] = [None] * len(file_list)
     if not file_list:
-        # logger.info("file list empty")
         return []
-    # logger.info(f"file list: {len(file_list)}, collected:{len(collected)}")
 
     processed = 0
 
@@ -136,7 +134,6 @@ def collect_valid_files(
         executor.shutdown(wait=False, cancel_futures=True)
 
     results = [entry for entry in collected if entry is not None]
-    # logger.info(f"result 0:{results[0] if results else None}")
     return results
 
 
@@ -190,7 +187,6 @@ def load_json(
 def atomic_write_json(path: str, data: Any, *, indent: int | None) -> None:
     _start = time.perf_counter()
     p: Path = Path(path)
-    # logger.debug(f"saving: {path}")
     p.parent.mkdir(parents=True, exist_ok=True)
 
     tmp: Path = p.with_suffix(p.suffix + ".tmp")

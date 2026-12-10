@@ -28,7 +28,7 @@ are implementation details.
 | Path | Symbol | Description |
 |---|---|---|
 | `adapters/comfyui/node_registry.py` | `NODE_DISPLAY_NAME_MAPPINGS` | ComfyUI display-name mapping. |
-| `core/configuration/settings.py` | `Config` | Mutable configuration manager with JSON persistence. |
+| `core/configuration/settings.py` | `Config` | Read-only validated view over config.json with explicit persistence. |
 | `core/configuration/settings.py` | `config` | Process configuration object. |
 | `core/observability/logger.py` | `get_logger` | Create a package module logger. |
 | `core/observability/logger.py` | `capture_log_output` | Capture package logs and writes during a command. |
@@ -47,7 +47,7 @@ are implementation details.
 | `domain/graph/node_proxy.py` | `NodeProxy` | Expose graph node data and navigation. `link_count` reads the node's comparison count; `known_better_count`/`known_worse_count` read the chain manager's transitive reach counts; `position_score` reads the precomputed main-chain position. |
 | `domain/graph/link_proxy.py` | `LinkRecord` | Public link record carrying the winner/loser edge payload. |
 | `domain/graph/link_proxy.py` | `LinkProxy` | Expose one link record. |
-| `domain/graph/chain_proxy.py` | `ChainProxy` | Expose one graph chain. `main_length` counts and `main_nodes` lists the nodes whose main chain is this chain; `is_main` is `main_length > 0`. |
+| `domain/graph/chain_proxy.py` | `ChainProxy` | Expose one graph chain. `main_length` counts and `main_node_at` resolves nodes whose main chain is this chain. |
 | `domain/graph/component_proxy.py` | `ComponentProxy` | Expose one connected component. |
 | `domain/analysis/trueskill.py` | `update_ratings` | Apply one winner/loser rating update. |
 | `domain/analysis/trueskill.py` | `replay_ratings` | Replay comparison history into ratings. |
@@ -56,7 +56,7 @@ are implementation details.
 | `domain/comparison/algorithm/history_collapse.py` | `collapse_comparison_history` | Collapse comparison history to a deterministic survivor set via missing-node, self-link, same-direction, and contradiction rules. |
 | `domain/comparison/algorithm/graph_helpers.py` | `stable_seed_pool`, `count_exact_result_nodes`, `describe_median_status`, `is_collapsable_pair`, `filter_excluded_images` | Seed-pool selection, exact win/loss-count tally, middle-pool status (symmetric half-set bound, monotone excluded count, nearest-exit counts), collapsibility test, and exclusion filter for the pair-selection strategies. Pair canonicalization, timestamp ordering, and the history collapse are owned by `history_collapse.py`. |
 | `domain/comparison/algorithm/merge_sort_ranker.py` | `select_pair_for_comparison` | Select the next ranking pair. |
-| `domain/ports/graph.py` | `CrystalGraphPort` | Protocol graph/database boundary; `add_link` replaces `add_comparison` and `apply_link` replaces `apply_comparison`. `get_graph_stats` returns `GraphStructure`. `get_cascade_score` reports the guaranteed new ordering facts from a hypothetical pair; `get_cascade_range` reports their min-max range across both outcomes. |
+| `domain/ports/graph.py` | `CrystalGraphPort` | Protocol graph/database boundary; `add_link` replaces `add_comparison`; links are applied through `apply_link`. `get_graph_stats` returns `GraphStructure`. `get_cascade_score` reports the guaranteed new ordering facts from a hypothetical pair; `get_cascade_range` reports their min-max range across both outcomes. |
 | `domain/ports/graph.py` | `GraphStructure` | Typed payload of chain-manager-owned structure counts: `total_nodes`, `total_links`, `total_components`, `total_chains`, `longest_chain_depth`, `top_nodes_count`, `bottom_nodes_count`, and `built_at`. |
 | `domain/ports/repository.py` | `ImageRepository` | Image persistence protocol. |
 | `domain/ports/repository.py` | `ComparisonRepository` | Comparison persistence protocol. |
@@ -165,11 +165,10 @@ are implementation details.
 | `config/training_config.json` | Training settings. |
 | `config/vector_config.json` | Vector-generation settings. |
 | `config/README.md` | Configuration directory guidance. |
-| `docs/spike_config_schema.md` | Configuration schema investigation notes. |
 | `experiments/delete_high_comparison_files.ipynb` | Destructive ranked-file cleanup notebook. Rebuilds the graph from the database through `build_cli_deps`, selects node proxies whose `link_count` exceeds `MIN_COMPARISONS`, and computes ranked companion JSON paths with `compute_path_from_filename`; a preview flag guards deletion and `LIMIT` caps the selection. |
 | `experiments/delete_loops.ipynb` | Loop-cutting notebook. Rebuilds the graph through `build_cli_deps`, builds the cut graph from chain-manager links, runs `build_cut_graph`/`run_cut_phase` with `ALLOW_NON_POSITIVE_GAP`, renders winner/loser grids, and applies staged removals through `remove_comparison` with `cycles_after_removal` verification. Preview mode guards writes. |
 | `experiments/add_informative_comparisons.ipynb` | Comparison-addition notebook. Builds/ranks score-gap pairs, shows every candidate in a configurable-size ipywidget selector with filename/score captions and min-max cascade ranges, and commits oriented `(winner, loser)` pairs into `ready_pairs` only on confirm. A rerun with `ready_pairs` skips generation and selection; preview keeps the list and warns, while non-preview copies it, clears `ready_pairs`, and writes once. |
-| `experiments/parameters_analysis.ipynb` | Merged analysis notebook: parameter sections 1,2,3,5,5b,6,7,8,9; prompt sections 1,3,4,4b,5,6,7,8; all score-influence tasks. Uses `build_cli_deps`, `ExperimentContext`/`load_experiment_context`, `path_for=resolve_image_path`, current `analysis_min_images_per_term`, `analysis_pose_visibility_threshold`, `rule_min_comparisons`, and `load_feature_rule(n_features_in)`. Keeps only `filter_comparison`, `comparison`, `cluster_summary`, and `characteristics` tables. |
+| `experiments/parameters_analysis.ipynb` | Merged analysis notebook: parameter sections 1,2,3,5,5b,6,7,8,9; prompt sections 1,3,4,4b,5,6,7,8; all score-influence tasks. Uses `build_cli_deps`, `ExperimentContext`/`load_experiment_context`, `path_for=resolve_image_path`, current `analysis_min_images_per_term`, `analysis_pose_visibility_threshold`, `rule_min_comparisons`, and `load_feature_rule(n_features_in)`. The former `filter_comparison`, `comparison`, `cluster_summary`, and `characteristics` tables are now charts with plain-language labels. |
 | `experiments/scores_analysis.ipynb` | Score-form and replay-stability notebook. Previews the current public score, compares public/TrueSkill/position score forms with 2D histograms and percentile grids, then uses `replay_statistics` for rank, score-distribution, movement, sigma, histogram, and image-gallery figures over random comparison orders. |
 | `experiments/informative_pairs.py` | Pair pipeline for the comparison-addition notebook: score-form values, absolute-bounded score-gap sampling, packed batch reachability filtering, sigma/settled filtering, cascade ranking by minimum threshold and ascending or descending order, oriented pair titles, and comparison writes. |
 | `experiments/selection_ui.py` | Ipywidget selector for committed comparison pairs. Renders configurable square aspect-preserving thumbnails with one-line filename/score captions, min-max cascade ranges, green/red winner/loser borders, and confirm logic that fills only `ready_pairs`. |
@@ -181,7 +180,7 @@ are implementation details.
 |---|---|
 | `core/__init__.py` | Core package marker and overview. |
 | `core/configuration/__init__.py` | Configuration package exports. |
-| `core/configuration/settings.py` | JSON configuration loading, validation, persistence, and mapping wrappers, plus the typed config payload shapes it validates against. |
+| `core/configuration/settings.py` | JSON configuration loading and validation, exposing a read-only validated view plus the typed config payload shapes it validates against. |
 | `core/filesystem/__init__.py` | Filesystem path package exports. |
 | `core/filesystem/paths.py` | Runtime path constants for config, output, vectors, models, and caches. |
 | `core/observability/__init__.py` | Logging package exports. |
@@ -237,7 +236,6 @@ are implementation details.
 | `domain/data_transformation/__init__.py` | Transformation package marker. |
 | `domain/data_transformation/data_transformer.py` | Feature transformation pipeline: optional interaction expansion and gain-based feature filtering with width-validated cached rules and the composite rule fingerprint. |
 | `domain/comparison/__init__.py` | Comparison package marker. |
-| `domain/comparison/constants.py` | Comparison constants. |
 | `domain/comparison/comparison_recorder.py` | Comparison persistence and graph recording port consumer. |
 | `domain/comparison/algorithm/__init__.py` | Ranking algorithm package marker. |
 | `domain/comparison/algorithm/phase_order.py` | Ranking phase metadata, direct phase dispatch, and on-demand selection data preparation. `get_phases` derives sequential phase numbers and a red-to-violet palette from the active entries; the fallback entry keeps its gray color. |
@@ -259,7 +257,6 @@ are implementation details.
 | `domain/comparison/algorithm/merge_sort_ranker.py` | Pair selection orchestration for merge-sort ranking. |
 | `domain/comparison/algorithm/view.py` | Ranking view and response shaping helpers. Owns the whole-graph ranking measurements in `describe_graph`; `describe_pair` is a projection of that payload. |
 | `domain/comparison/tests/test_comparison_recorder.py` | Comparison recorder rating-state synchronization parity tests. |
-| `domain/loading/__init__.py` | Loading package marker. |
 | `domain/ports/__init__.py` | Domain port exports. |
 | `domain/ports/cache.py` | Cache provider protocol. |
 | `domain/ports/ml_providers.py` | ML provider protocols. |
@@ -333,8 +330,6 @@ are implementation details.
 | `adapters/comfyui/nodes/__init__.py` | Node package marker. |
 | `adapters/comfyui/nodes/aesthetic_score/__init__.py` | Aesthetic-score node package marker. |
 | `adapters/comfyui/nodes/aesthetic_score/node.py` | AestheticScore node implementation. |
-| `adapters/comfyui/input_adapters/__init__.py` | ComfyUI input adapter exports. |
-| `adapters/comfyui/output_adapters/__init__.py` | ComfyUI output adapter exports. |
 | `adapters/cli/__init__.py` | CLI package marker. |
 | `adapters/cli/main.py` | Argument parser and command dispatch. |
 | `adapters/cli/deps.py` | CLI dependency composition root. |
@@ -368,7 +363,7 @@ are implementation details.
 | `adapters/frontend/graph/graph.html` | Graph section markup: filters, physics, visibility, toolbar, viewport and stats. |
 | `adapters/frontend/graph/vendor/three.min.js` | Locally vendored Three.js r128 used for batched point/line drawing. |
 | `adapters/frontend/graph/vendor/OrbitControls.js` | Locally vendored OrbitControls 0.128.0 for 2D pan and zoom. |
-| `adapters/frontend/graph/js/constants.js` | Graph defaults, link-type names and `graph3_` storage prefix. |
+| `adapters/frontend/graph/js/constants.js` | Graph defaults, link-type names and `graph5_` storage prefix. |
 | `adapters/frontend/graph/js/data.js` | `GraphModel`: typed-array node/link storage, link classification, filters, radii and rest lengths. |
 | `adapters/frontend/graph/js/physics.js` | `GraphPhysics`: power-curve link springs, one spatial-grid pass combining radius repulsion and optional overlap collisions plus unconditional border push, node forces, integration and per-phase timing. |
 | `adapters/frontend/graph/js/renderer.js` | `GraphRenderer`: Three.js points/line batches, camera culling, visibility alpha, picking and chain highlight. |
@@ -411,7 +406,7 @@ are implementation details.
 | `infrastructure/ml_models/tests/__init__.py` | ML-model test package marker. |
 | `infrastructure/ml_models/tests/test_model_loader.py` | Patcher-wrapper tests: each vision, embedding, and attribute forward runs under `torch.no_grad`, so no autograd graph is retained across a batch. |
 | `infrastructure/ml_models/image_export.py` | Image export implementation. |
-| `infrastructure/ml_models/plot.py` | Training and analysis plotting. Also holds `plot_correlation_bars`, `plot_correlation_heatmap`, `plot_image_grid`, and the face and pose position charts the analysis notebooks call. `plot_score_distribution` composes `plot_score_histogram` and `plot_score_bucket_distribution`. |
+| `infrastructure/ml_models/plot.py` | Training and analysis plotting. Also holds `plot_correlation_bars`, `plot_paired_bars`, `plot_correlation_heatmap`, `plot_image_grid`, and the face and pose position charts the analysis notebooks call. Chart labels use plain-language explanations of link strength, overlap, repeated-sample ranges, and random-chance floors. `plot_score_distribution` composes `plot_score_histogram` and `plot_score_bucket_distribution`. |
 | `infrastructure/ml_models/mediapipe_provider.py` | MediaPipe provider implementation. |
 | `infrastructure/ml_models/training/__init__.py` | Training implementation package marker. |
 | `infrastructure/ml_models/training/pair_data.py` | Pairwise training-data construction. |

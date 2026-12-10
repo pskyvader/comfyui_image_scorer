@@ -278,12 +278,6 @@ def catch_api_404(path: str):
     return {"error": f"API endpoint not found: /api/{path}"}, 404
 
 
-@app.route("/<path:filename>")
-def serve_html(filename: str) -> Response:
-    base_dir = Path(__file__).parent
-    return send_from_directory(str(base_dir / "frontend" / "html"), filename)
-
-
 @app.errorhandler(404)
 def not_found(_e: Exception):
     return {"error": "Not found"}, 404
@@ -298,9 +292,6 @@ def validation_error(e: ValidationError):
 def server_error(e: Exception):
     logger.error(f"Server error: {e}")
     return {"error": "Server error"}, 500
-
-
-scanner_thread: threading.Thread | None = None
 
 
 def scanner_task(img_root: str) -> None:

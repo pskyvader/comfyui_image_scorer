@@ -29,16 +29,6 @@ class ChainProxy:
     def nodes(self) -> list[NodeProxy]:
         return [_node_proxy.NodeProxy(self._chain, n) for n in self._nodes]
 
-    @property
-    def main_nodes(self) -> list[NodeProxy]:
-        """Chain nodes whose main chain is this chain, in chain order."""
-        main_nodes: list[NodeProxy] = []
-        for position in range(self.main_length):
-            node: NodeProxy | None = self.main_node_at(position)
-            if node is not None:
-                main_nodes.append(node)
-        return main_nodes
-
     def main_node_at(self, position: int) -> NodeProxy | None:
         node_id: str | None = self._chain.get_main_chain_node(self._id, position)
         if node_id is None:
@@ -53,22 +43,6 @@ class ChainProxy:
     def main_length(self) -> int:
         """Count nodes that have this chain as their main chain."""
         return self._chain.get_main_chain_member_count(self._id)
-
-    @property
-    def is_main(self) -> bool:
-        return self.main_length > 0
-
-    @property
-    def first(self) -> NodeProxy | None:
-        if not self._nodes:
-            return None
-        return _node_proxy.NodeProxy(self._chain, self._nodes[0])
-
-    @property
-    def last(self) -> NodeProxy | None:
-        if not self._nodes:
-            return None
-        return _node_proxy.NodeProxy(self._chain, self._nodes[-1])
 
     def get_component(self) -> ComponentProxy | None:
         if not self._nodes:
