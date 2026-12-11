@@ -175,12 +175,15 @@ def rank_by_cascade(
     min_cascade: int,
     keep_limit: int,
     keep_higher: bool = True,
+    cap: int | None = None,
 ) -> list[tuple[NodeProxy, NodeProxy, int]]:
     scored: list[tuple[NodeProxy, NodeProxy, int]] = []
     highest_cascade = -1
     with tqdm(total=len(pairs), desc="Scoring cascade", unit="pair", delay=3) as bar:
         for loser, winner in pairs:
-            cascade = chain.get_cascade_score(loser.filename, winner.filename)
+            cascade = min(
+                chain.get_cascade_range(loser.filename, winner.filename, cap)
+            )
             if cascade > highest_cascade:
                 highest_cascade = cascade
             if cascade >= min_cascade:

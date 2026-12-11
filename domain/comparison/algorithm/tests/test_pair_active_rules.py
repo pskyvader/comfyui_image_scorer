@@ -144,10 +144,9 @@ class _Graph:
     def are_in_same_path(self, filename_a: str, filename_b: str) -> bool:
         return filename_a == filename_b
 
-    def get_cascade_score(self, _first: str, _second: str) -> int:
-        return 0
-
-    def get_cascade_range(self, _first: str, _second: str) -> tuple[int, int]:
+    def get_cascade_range(
+        self, _first: str, _second: str, _cap: int | None = None
+    ) -> tuple[int, int]:
         return 0, 0
 
     def get_node(self, filename: str) -> NodeProxy | None:
@@ -180,11 +179,10 @@ class _CascadeGraph(_Graph):
         super().__init__([], node_count)
         self.scores = scores
 
-    def get_cascade_score(self, first: str, second: str) -> int:
-        return self.scores.get(frozenset((first, second)), 0)
-
-    def get_cascade_range(self, first: str, second: str) -> tuple[int, int]:
-        score = self.get_cascade_score(first, second)
+    def get_cascade_range(
+        self, first: str, second: str, _cap: int | None = None
+    ) -> tuple[int, int]:
+        score = self.scores.get(frozenset((first, second)), 0)
         return score, score
 
 

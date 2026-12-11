@@ -11,6 +11,7 @@ import math
 import time
 
 from ....core.configuration.settings import config
+from ...graph.chain_manager import cascade_cap
 from ...graph.node_proxy import NodeProxy
 from ....domain.ports.graph import CrystalGraphPort
 from ....domain.ports.repository import ImageRow
@@ -52,7 +53,7 @@ def describe_median_status(cg: CrystalGraphPort) -> dict[str, object]:
     only grows.
     """
     total_images: int = cg.get_node_count()
-    middle_bound: int = total_images // 2
+    middle_bound: int = cascade_cap(total_images)
     remaining: list[NodeProxy] = []
     highest_known_better: int = 0
     highest_known_worse: int = 0

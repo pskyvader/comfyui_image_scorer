@@ -7,7 +7,7 @@ performance test for large linear chains that scales via DATASET_SIZE.
 import logging
 import time
 import tqdm
-from ..chain_manager import ChainManager
+from ..chain_manager import ChainManager, cascade_cap
 from ....core.observability.logger import (
     get_logger,
     configure_package_logging,
@@ -309,7 +309,7 @@ def test_apply_link_returns_the_record_it_touched() -> None:
     assert len(history) == 2
 
 
-def test_cascade_score_prefers_disjoint_reachability() -> None:
+def test_cascade_range_prefers_disjoint_reachability() -> None:
     comparisons: list[ComparisonRow] = [
         {"filename_a": "a", "filename_b": "b", "winner": "a"},
         {"filename_a": "b", "filename_b": "c", "winner": "b"},
@@ -321,7 +321,7 @@ def test_cascade_score_prefers_disjoint_reachability() -> None:
 
     cm = _build_manager(comparisons, all_filenames={"a", "b", "c", "d", "x", "y", "z", "w"})
 
-    assert cm.get_cascade_score("a", "x") > cm.get_cascade_score("b", "c")
+    assert min(cm.get_cascade_range("a", "x")) > min(cm.get_cascade_range("b", "c"))
 
 
 def test_cascade_range_reports_both_outcomes() -> None:
@@ -331,8 +331,36 @@ def test_cascade_range_reports_both_outcomes() -> None:
     ]
     cm = _build_manager(comparisons, all_filenames={"a", "b", "c"})
 
-    assert cm.get_cascade_score("b", "a") == 0
+    assert min(cm.get_cascade_range("b", "a")) == 0
     assert cm.get_cascade_range("b", "a") == (0, 2)
+
+
+def test_cascade_range_respects_cap() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a", "b", "c"})
+    cap = cascade_cap(3)
+
+    assert cap == 1
+    assert cm.get_cascade_range("b", "a", cap) == (0, 1)
+    assert cm.get_cascade_range("b", "a", 0) == (0, 0)
+    assert cm.get_cascade_range("b", "a", 100) == (0, 2)
+    assert cm.get_cascade_range("b", "a", cap) == (0, 1)
+
+
+def test_cascade_range_cap_uses_per_image_counts_for_contradiction_group() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+        {"filename_a": "c", "filename_b": "a", "winner": "c"},
+        {"filename_a": "c", "filename_b": "d", "winner": "c"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a", "b", "c", "d"})
+
+    assert cm.get_cascade_range("d", "a") == (0, 2)
+    assert cm.get_cascade_range("d", "a", 1) == (0, 1)
 
 
 def test_main_chain_positions_are_indexed_once() -> None:

@@ -336,11 +336,10 @@ class CrystalGraph:
     def are_in_same_path(self, img1: str, img2: str) -> bool:
         return self._chain.are_in_same_path(img1, img2)
 
-    def get_cascade_score(self, first: str, second: str) -> int:
-        return self._chain.get_cascade_score(first, second)
-
-    def get_cascade_range(self, first: str, second: str) -> tuple[int, int]:
-        return self._chain.get_cascade_range(first, second)
+    def get_cascade_range(
+        self, first: str, second: str, cap: int | None = None
+    ) -> tuple[int, int]:
+        return self._chain.get_cascade_range(first, second, cap)
 
     # -- Repository facade (#47): the single DB-facing surface ----------
 

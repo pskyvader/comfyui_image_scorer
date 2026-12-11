@@ -44,7 +44,7 @@ def _key_cascade_score(item: tuple[int, Pair]) -> int:
 def shortlist_by_cascade(pair_list: list[Pair], cg: CrystalGraphPort) -> list[Pair]:
     """Keep the highest-cascade pairs from an already lru-sized list."""
     scored: list[tuple[int, Pair]] = [
-        (cg.get_cascade_score(pair[0].filename, pair[1].filename), pair)
+        (min(cg.get_cascade_range(pair[0].filename, pair[1].filename)), pair)
         for pair in pair_list
     ]
     scored.sort(key=_key_cascade_score)

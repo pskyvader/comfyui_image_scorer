@@ -29,10 +29,9 @@ class _Graph:
     def are_in_same_path(self, _a: str, _b: str) -> bool:
         return False
 
-    def get_cascade_score(self, _first: str, _second: str) -> int:
-        return 0
-
-    def get_cascade_range(self, _first: str, _second: str) -> tuple[int, int]:
+    def get_cascade_range(
+        self, _first: str, _second: str, _cap: int | None = None
+    ) -> tuple[int, int]:
         return 0, 0
 
 

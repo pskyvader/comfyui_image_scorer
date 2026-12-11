@@ -152,6 +152,11 @@ def same_component(
     return None
 
 
+def cascade_cap(total_images: int) -> int:
+    """Maximum existing cascade images to consider when measuring a pair."""
+    return total_images // 2
+
+
 # ------------------------------------------------------------------
 # Tarjan SCC (cycle condensation)
 # ------------------------------------------------------------------
@@ -302,6 +307,8 @@ class ChainManager:
         self._node_group: dict[str, int] = {}
         self._better_group_bits: list[int] = []
         self._worse_group_bits: list[int] = []
+        self._group_known_counts: list[tuple[int, int]] = []
+        self._cascade_mask_cache: dict[int, int] = {}
 
         self._link_history: list[LinkRecord] = []
         self._history_index: dict[tuple[str, str], int] = {}
@@ -617,6 +624,8 @@ class ChainManager:
         self._node_group = {}
         self._better_group_bits = []
         self._worse_group_bits = []
+        self._group_known_counts = []
+        self._cascade_mask_cache = {}
 
         # 1. Find SCCs (condense cycles into single nodes)
         scc_id_of, scc_members = tarjan_scc(
@@ -847,6 +856,12 @@ class ChainManager:
             scc_members, scc_predecessors, scc_successors, scc_order
         )
         self._node_group = dict(scc_id_of)
+        self._group_known_counts = []
+        for group_id in range(len(scc_members)):
+            member = scc_members[group_id][0]
+            self._group_known_counts.append(
+                (self._node_known_better[member], self._node_known_worse[member])
+            )
 
         logger.info(
             f"Built {len(self._chains)} main chains",
@@ -887,29 +902,24 @@ class ChainManager:
             list(self._worse_group_bits),
         )
 
-    def get_cascade_score(self, first: str, second: str) -> int:
-        """Guaranteed new ordering facts from comparing two images."""
-        first_group: int | None = self._node_group.get(first)
-        second_group: int | None = self._node_group.get(second)
-        if first_group is None or second_group is None:
-            return 0
+    def _cascade_mask(self, cap: int) -> int:
+        mask: int = self._cascade_mask_cache.get(cap, -1)
+        if mask != -1:
+            return mask
+        packed = bytearray((len(self._group_known_counts) + 7) // 8)
+        for group_id, (known_better, known_worse) in enumerate(
+            self._group_known_counts
+        ):
+            if known_better <= cap and known_worse <= cap:
+                packed[group_id >> 3] |= 1 << (group_id & 7)
+        mask = int.from_bytes(packed, "little")
+        self._cascade_mask_cache[cap] = mask
+        return mask
 
-        first_better: int = self._better_group_bits[first_group]
-        second_better: int = self._better_group_bits[second_group]
-        first_worse: int = self._worse_group_bits[first_group]
-        second_worse: int = self._worse_group_bits[second_group]
-
-        first_wins: int = (
-            (first_better & ~second_better).bit_count()
-            + (second_worse & ~first_worse).bit_count()
-        )
-        second_wins: int = (
-            (second_better & ~first_better).bit_count()
-            + (first_worse & ~second_worse).bit_count()
-        )
-        return min(first_wins, second_wins)
-
-    def get_cascade_range(self, first: str, second: str) -> tuple[int, int]:
+    def get_cascade_range(
+        self, first: str, second: str, cap: int | None = None
+    ) -> tuple[int, int]:
+        """New ordering facts under both outcomes, limited to groups within cap."""
         first_group: int | None = self._node_group.get(first)
         second_group: int | None = self._node_group.get(second)
         if first_group is None or second_group is None:
@@ -919,14 +929,15 @@ class ChainManager:
         second_better: int = self._better_group_bits[second_group]
         first_worse: int = self._worse_group_bits[first_group]
         second_worse: int = self._worse_group_bits[second_group]
+        considered: int = -1 if cap is None else self._cascade_mask(cap)
 
         first_wins: int = (
-            (first_better & ~second_better).bit_count()
-            + (second_worse & ~first_worse).bit_count()
+            (first_better & ~second_better & considered).bit_count()
+            + (second_worse & ~first_worse & considered).bit_count()
         )
         second_wins: int = (
-            (second_better & ~first_better).bit_count()
-            + (first_worse & ~second_worse).bit_count()
+            (second_better & ~first_better & considered).bit_count()
+            + (first_worse & ~second_worse & considered).bit_count()
         )
         return min(first_wins, second_wins), max(first_wins, second_wins)
 
