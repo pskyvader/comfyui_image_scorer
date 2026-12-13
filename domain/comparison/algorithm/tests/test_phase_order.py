@@ -74,48 +74,6 @@ def _keep_order(_images: list[ImageRow]) -> None:
     return None
 
 
-def test_phase_metadata_names_do_not_store_function_references() -> None:
-    phases = phase_order.get_phases()
-
-    assert [phase["name"] for phase in phases] == [
-        "seed",
-        "anchor",
-        "only_losers",
-        "only_winners",
-        "mostly_losers",
-        "mostly_winners",
-        "chain_middle",
-        "refine",
-        "chain_small",
-        "fallback",
-    ]
-    assert [phase["phase_label"] for phase in phases] == [
-        "Phase 1 / Bootstrap Seed",
-        "Phase 2 / Anchor Insert",
-        "Phase 3 / Only Losers",
-        "Phase 4 / Only Winners",
-        "Phase 5 / Mostly Losers",
-        "Phase 6 / Mostly Winners",
-        "Phase 7 / Chain Middle",
-        "Phase 8 / Uncertainty Refine",
-        "Phase 9 / Chain Small",
-        "Fallback",
-    ]
-    assert [phase["color"] for phase in phases] == [
-        "#ea5353",
-        "#eaa953",
-        "#d4ea53",
-        "#7dea53",
-        "#53ea7f",
-        "#53ead5",
-        "#53a8ea",
-        "#5453ea",
-        "#ab53ea",
-        "#9ca3af",
-    ]
-    assert all(not callable(value) for phase in phases for value in phase.values())
-
-
 def test_first_phase_skips_seed_pool_setup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

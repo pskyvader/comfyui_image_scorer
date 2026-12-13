@@ -6,7 +6,11 @@ must satisfy this protocol exactly. Return types are concrete proxy types — no
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Protocol, TypedDict
+
+import numpy as np
+import numpy.typing as npt
 
 from ...domain.graph.component_proxy import ComponentProxy
 from ...domain.graph.link_proxy import LinkProxy
@@ -94,9 +98,17 @@ class CrystalGraphPort(Protocol):
 
     def are_in_same_path(self, img1: str, img2: str) -> bool: ...
 
+    def reachable_pair_mask(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> npt.NDArray[np.bool_]: ...
+
     def get_cascade_range(
         self, first: str, second: str, cap: int | None = None
     ) -> tuple[int, int]: ...
+
+    def get_capped_known_counts(
+        self, cap: int
+    ) -> tuple[dict[str, int], dict[str, int]]: ...
 
     # -- Stats --------------------------------------------------------------
 

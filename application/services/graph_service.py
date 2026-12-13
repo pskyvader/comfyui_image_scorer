@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import cast
 import time
 
+import numpy as np
+import numpy.typing as npt
 
 from ...core.observability.logger import get_logger, ModuleLogger
 
@@ -336,10 +339,20 @@ class CrystalGraph:
     def are_in_same_path(self, img1: str, img2: str) -> bool:
         return self._chain.are_in_same_path(img1, img2)
 
+    def reachable_pair_mask(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> npt.NDArray[np.bool_]:
+        return self._chain.reachable_pair_mask(pairs)
+
     def get_cascade_range(
         self, first: str, second: str, cap: int | None = None
     ) -> tuple[int, int]:
         return self._chain.get_cascade_range(first, second, cap)
+
+    def get_capped_known_counts(
+        self, cap: int
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        return self._chain.get_capped_known_counts(cap)
 
     # -- Repository facade (#47): the single DB-facing surface ----------
 

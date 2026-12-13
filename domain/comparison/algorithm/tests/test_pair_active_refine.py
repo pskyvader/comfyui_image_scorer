@@ -12,10 +12,13 @@ reference pool. Two properties matter and are asserted here:
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from threading import Lock
 from typing import cast
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 
 from comfyui_image_scorer.domain.comparison.algorithm import (
@@ -87,6 +90,16 @@ class _Graph:
 
     def are_in_same_path(self, a: str, b: str) -> bool:
         return (a, b) in self._same or (b, a) in self._same
+
+    def get_node_count(self) -> int:
+        return 10
+
+    def reachable_pair_mask(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> npt.NDArray[np.bool_]:
+        return np.array(
+            [self.are_in_same_path(a, b) for a, b in pairs], dtype=bool
+        )
 
     def get_cascade_range(
         self, _first: str, _second: str, _cap: int | None = None

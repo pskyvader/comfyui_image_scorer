@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
+from collections.abc import Sequence
 from datetime import datetime, timezone
 import sys
 import time
+
+import numpy as np
+import numpy.typing as npt
 from tqdm import tqdm
 
 from ...core.observability.logger import get_logger, ModuleLogger
@@ -150,11 +154,6 @@ def same_component(
     if comp_u is not None and comp_v is not None:
         return comp_u == comp_v
     return None
-
-
-def cascade_cap(total_images: int) -> int:
-    """Maximum existing cascade images to consider when measuring a pair."""
-    return total_images // 2
 
 
 # ------------------------------------------------------------------
@@ -304,11 +303,13 @@ class ChainManager:
         self._node_main_position: dict[str, int] = {}
         self._node_known_better: dict[str, int] = {}
         self._node_known_worse: dict[str, int] = {}
+        self._capped_cache_cap: int | None = None
+        self._capped_cache_better: dict[str, int] = {}
+        self._capped_cache_worse: dict[str, int] = {}
         self._node_group: dict[str, int] = {}
         self._better_group_bits: list[int] = []
         self._worse_group_bits: list[int] = []
-        self._group_known_counts: list[tuple[int, int]] = []
-        self._cascade_mask_cache: dict[int, int] = {}
+        self._reachability_matrix: npt.NDArray[np.uint8] | None = None
 
         self._link_history: list[LinkRecord] = []
         self._history_index: dict[tuple[str, str], int] = {}
@@ -621,11 +622,13 @@ class ChainManager:
         self._node_main_position = {}
         self._node_known_better = {}
         self._node_known_worse = {}
+        self._capped_cache_cap = None
+        self._capped_cache_better = {}
+        self._capped_cache_worse = {}
         self._node_group = {}
         self._better_group_bits = []
         self._worse_group_bits = []
-        self._group_known_counts = []
-        self._cascade_mask_cache = {}
+        self._reachability_matrix = None
 
         # 1. Find SCCs (condense cycles into single nodes)
         scc_id_of, scc_members = tarjan_scc(
@@ -856,12 +859,6 @@ class ChainManager:
             scc_members, scc_predecessors, scc_successors, scc_order
         )
         self._node_group = dict(scc_id_of)
-        self._group_known_counts = []
-        for group_id in range(len(scc_members)):
-            member = scc_members[group_id][0]
-            self._group_known_counts.append(
-                (self._node_known_better[member], self._node_known_worse[member])
-            )
 
         logger.info(
             f"Built {len(self._chains)} main chains",
@@ -893,6 +890,59 @@ class ChainManager:
     def get_node_known_worse_count(self, node_id: str) -> int:
         return self._node_known_worse.get(node_id, 0)
 
+    def get_capped_known_counts(
+        self, cap: int
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """Better/worse counts counting only within-cap source groups.
+
+        Like the cascade cap, the cap is a call-time parameter: counts are
+        derived from the stored SCC bitsets on first request for a cap and
+        cached single-entry until the next build.
+        """
+        if self._capped_cache_cap == cap:
+            return dict(self._capped_cache_better), dict(self._capped_cache_worse)
+
+        groups: dict[int, list[str]] = {}
+        for node_id, group_id in self._node_group.items():
+            groups.setdefault(group_id, []).append(node_id)
+
+        singleton_within: int = 0
+        multi_within: list[tuple[int, int]] = []
+        for group_id, members in groups.items():
+            first: str = members[0]
+            if (
+                max(
+                    self._node_known_better.get(first, 0),
+                    self._node_known_worse.get(first, 0),
+                )
+                > cap
+            ):
+                continue
+            if len(members) == 1:
+                singleton_within |= 1 << group_id
+            else:
+                multi_within.append((group_id, len(members)))
+
+        capped_better: dict[str, int] = {}
+        capped_worse: dict[str, int] = {}
+        for node_id, group_id in self._node_group.items():
+            better_bits: int = self._better_group_bits[group_id]
+            worse_bits: int = self._worse_group_bits[group_id]
+            better_count: int = (better_bits & singleton_within).bit_count()
+            worse_count: int = (worse_bits & singleton_within).bit_count()
+            for member_group, size in multi_within:
+                if better_bits >> member_group & 1:
+                    better_count += size
+                if worse_bits >> member_group & 1:
+                    worse_count += size
+            capped_better[node_id] = better_count
+            capped_worse[node_id] = worse_count
+
+        self._capped_cache_cap = cap
+        self._capped_cache_better = capped_better
+        self._capped_cache_worse = capped_worse
+        return dict(capped_better), dict(capped_worse)
+
     def get_reachability_bits(
         self,
     ) -> tuple[dict[str, int], list[int], list[int]]:
@@ -902,43 +952,79 @@ class ChainManager:
             list(self._worse_group_bits),
         )
 
-    def _cascade_mask(self, cap: int) -> int:
-        mask: int = self._cascade_mask_cache.get(cap, -1)
-        if mask != -1:
-            return mask
-        packed = bytearray((len(self._group_known_counts) + 7) // 8)
-        for group_id, (known_better, known_worse) in enumerate(
-            self._group_known_counts
-        ):
-            if known_better <= cap and known_worse <= cap:
-                packed[group_id >> 3] |= 1 << (group_id & 7)
-        mask = int.from_bytes(packed, "little")
-        self._cascade_mask_cache[cap] = mask
-        return mask
+    def reachable_pair_mask(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> npt.NDArray[np.bool_]:
+        if self._reachability_matrix is None:
+            group_count = len(self._better_group_bits)
+            byte_width = (group_count + 7) // 8
+            packed = np.zeros((group_count, byte_width), dtype=np.uint8)
+            for group in range(group_count):
+                bits = self._better_group_bits[group] | self._worse_group_bits[group]
+                packed[group] = np.frombuffer(
+                    bits.to_bytes(byte_width, "little"), dtype=np.uint8
+                )
+            self._reachability_matrix = packed
+
+        indices = np.fromiter(
+            (
+                group
+                for first, second in pairs
+                for group in (
+                    self._node_group.get(first, -1),
+                    self._node_group.get(second, -1),
+                )
+            ),
+            dtype=np.int32,
+            count=2 * len(pairs),
+        )
+        first = indices[0::2]
+        second = indices[1::2]
+        known = (first >= 0) & (second >= 0)
+        reachable = np.zeros(len(pairs), dtype=bool)
+        if known.any():
+            words = second[known] >> 3
+            masks = (1 << (second[known] & 7)).astype(np.uint8)
+            reachable[known] = (first[known] == second[known]) | (
+                (self._reachability_matrix[first[known], words] & masks) != 0
+            )
+        return reachable
 
     def get_cascade_range(
         self, first: str, second: str, cap: int | None = None
     ) -> tuple[int, int]:
-        """New ordering facts under both outcomes, limited to groups within cap."""
+        """New ordering facts under both outcomes, counted for within-cap recipients."""
         first_group: int | None = self._node_group.get(first)
         second_group: int | None = self._node_group.get(second)
+        # A group is an SCC of the comparison DAG. A missing group means the
+        # image is not in the built graph, so it has no ordering facts.
         if first_group is None or second_group is None:
+            return 0, 0
+
+        first_within_cap: bool = cap is None or (
+            self._node_known_better[first] <= cap
+            and self._node_known_worse[first] <= cap
+        )
+        second_within_cap: bool = cap is None or (
+            self._node_known_better[second] <= cap
+            and self._node_known_worse[second] <= cap
+        )
+        # Both images are outside the cap, so every new fact would benefit only
+        # an over-cap image and none of it is counted.
+        if not first_within_cap and not second_within_cap:
             return 0, 0
 
         first_better: int = self._better_group_bits[first_group]
         second_better: int = self._better_group_bits[second_group]
         first_worse: int = self._worse_group_bits[first_group]
         second_worse: int = self._worse_group_bits[second_group]
-        considered: int = -1 if cap is None else self._cascade_mask(cap)
 
         first_wins: int = (
-            (first_better & ~second_better & considered).bit_count()
-            + (second_worse & ~first_worse & considered).bit_count()
-        )
+            (first_better & ~second_better).bit_count() if second_within_cap else 0
+        ) + ((second_worse & ~first_worse).bit_count() if first_within_cap else 0)
         second_wins: int = (
-            (second_better & ~first_better & considered).bit_count()
-            + (first_worse & ~second_worse & considered).bit_count()
-        )
+            (second_better & ~first_better).bit_count() if first_within_cap else 0
+        ) + ((first_worse & ~second_worse).bit_count() if second_within_cap else 0)
         return min(first_wins, second_wins), max(first_wins, second_wins)
 
     def get_main_chain_node(self, chain_id: int, position: int) -> str | None:

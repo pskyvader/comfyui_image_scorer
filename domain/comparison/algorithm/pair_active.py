@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import math
 import random
 import time
@@ -177,8 +178,20 @@ def _middle_matching_count(node: NodeProxy) -> int:
     return max(node.known_better_count, node.known_worse_count)
 
 
+def filter_to_middle_pool(
+    nodes: Sequence[NodeProxy], middle_limit: int
+) -> tuple[list[NodeProxy], int]:
+    kept: list[NodeProxy] = []
+    dropped = 0
+    for node in nodes:
+        if _middle_matching_count(node) <= middle_limit:
+            kept.append(node)
+        else:
+            dropped += 1
+    return kept, dropped
+
+
 def _middle_anchor_key(node: NodeProxy) -> tuple[int, int]:
-    """Order candidates by nearest exit, then by the direction of their chain position."""
     prefer_better_side: bool = node.known_better_count >= node.known_worse_count
     position_key: int = (
         node.position_score if prefer_better_side else -node.position_score
@@ -349,56 +362,46 @@ def phase_chain_middle(
     pairing_processor: PairingProcessorPort,
     retry: int = 0,
 ) -> tuple[NodeProxy, NodeProxy] | None:
-    """Resolve the middle image by voting on a candidate about to be ruled out.
+    """Resolve the middle image by voting on a pool candidate.
 
     An image can still be the middle only while neither of its proven counts
-    has passed half the images. Those counts only grow, so the pool of possible
-    middles only ever shrinks. This phase puts the image closest to leaving the
-    pool on the left and offers it only images it has never met. Because that
-    anchor sits on an edge, either outcome rules at least one image out for
-    good and the countdown cannot go back up.
-
-    Candidates are ordered by how close they are to an exit and by chain
-    position. Opponents are ordered by matching-count proximity, then the
-    shared pair filter and cascade shortlist narrow the pairs before the
-    closest-skill selector runs.
+    has passed half the images. The closest-to-exit image chooses the side of
+    the pool; the anchor is then the image on that side with the most
+    proven-worse images within the middle bound. Opponents are ordered by matching-count proximity,
+    then the shared pair filter and cascade shortlist narrow the pairs before
+    the closest-skill selector runs.
     """
     _start: float = time.perf_counter()
-    lru_size = int(config["ranking"]["lru_size"])
     total_images: int = cg.get_node_count()
 
-    min_overall: dict[int, int] = {}
-    for node in candidate_images:
-        count = max(node.known_better_count, node.known_worse_count)
-        if count not in min_overall:
-            min_overall[count] = 0
-        min_overall[count] += 1
+    # min_overall: dict[int, int] = {}
+    # for node in candidate_images:
+    #     count = max(node.known_better_count, node.known_worse_count)
+    #     if count not in min_overall:
+    #         min_overall[count] = 0
+    #     min_overall[count] += 1
 
-    count_items = min_overall.items()
-    sorted_counts: list[tuple[int, int]] = sorted(count_items)
-    # logger.debug(
-    #     f"distribution of max(known_better_count, known_worse_count): {min_overall}",
-    #     start_timer=_start,
-    # )
+    # count_items = min_overall.items()
+    # sorted_counts: list[tuple[int, int]] = sorted(count_items)
+    # # logger.debug(
+    # #     f"distribution of max(known_better_count, known_worse_count): {min_overall}",
+    # #     start_timer=_start,
+    # # )
 
-    # find the minimum count that has more than lru_size accumulated images below
-    accumulated = 0
-    min_count = total_images
-    for count, frequency in sorted_counts:
-        accumulated += frequency
-        if accumulated > lru_size:
-            min_count = count
-            break
+    # # find the minimum count that has more than lru_size accumulated images below
+    # accumulated = 0
+    # min_count = total_images
+    # for count, frequency in sorted_counts:
+    #     accumulated += frequency
+    #     if accumulated > lru_size:
+    #         min_count = count
+    #         break
 
-    middle_bound: int = min(total_images // 2, min_count)
+    # middle_bound: int = min(total_images // 2, min_count)
 
-    pool: list[NodeProxy] = []
-    for node in candidate_images:
-        if (
-            node.known_better_count <= middle_bound
-            and node.known_worse_count <= middle_bound
-        ):
-            pool.append(node)
+    middle_bound: int = total_images // 2
+
+    pool, _ = filter_to_middle_pool(candidate_images, middle_bound)
     logger.info(
         f"middle pool: {len(pool)} images, middle bound: {middle_bound}",
         start_timer=_start,
@@ -409,15 +412,34 @@ def phase_chain_middle(
             start_timer=_start,
         )
         return None
-    pool.sort(key=_middle_anchor_key)
-    pool = pool[:lru_size]
-    node_a: NodeProxy = pool[0]
-    prefer_better_side: bool = node_a.known_better_count >= node_a.known_worse_count
+    exit_node = min(pool, key=_middle_anchor_key)
+    prefer_better_side: bool = (
+        exit_node.known_better_count >= exit_node.known_worse_count
+    )
+    if prefer_better_side:
+        side = [
+            node for node in pool if node.known_better_count >= node.known_worse_count
+        ]
+    else:
+        side = [
+            node for node in pool if node.known_worse_count > node.known_better_count
+        ]
+    if not side:
+        logger.debug("no middle candidates on the chosen side", start_timer=_start)
+        return None
+    capped_better, capped_worse = cg.get_capped_known_counts(middle_bound)
+    capped_opposite = capped_worse if prefer_better_side else capped_better
+    node_a: NodeProxy = side[0]
+    best_capped_opposite: int = capped_opposite.get(node_a.filename, 0)
+    for node in side[1:]:
+        capped_value: int = capped_opposite.get(node.filename, 0)
+        if capped_value > best_capped_opposite:
+            best_capped_opposite = capped_value
+            node_a = node
     anchor_count: int = _middle_matching_count(node_a)
     opponents: list[NodeProxy] = [
         node for node in pool if node.filename != node_a.filename
     ]
-
     ranked: list[tuple[bool, int, NodeProxy]] = [
         (prefer_better_side, anchor_count, opponent) for opponent in opponents
     ]
@@ -445,9 +467,12 @@ def phase_chain_middle(
         return result
 
     shortlist: list[Pair] = shortlist_by_cascade(valid_pairs, cg)
-    result: Pair | None = closest_score_pair(
-        shortlist, closest=True, sigma_cap=math.inf
-    )
+
+    result = shortlist[0] if shortlist else None
+
+    # result: Pair | None = closest_score_pair(
+    #     shortlist, closest=True, sigma_cap=math.inf
+    # )
     if result is None:
         _mark_recent(pairing_processor, node_a.filename)
         logger.debug("no pair inside the middle shortlist", start_timer=_start)

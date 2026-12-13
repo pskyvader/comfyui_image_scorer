@@ -12,6 +12,7 @@ from IPython.display import clear_output
 from PIL import Image as PILImage, ImageOps
 
 from comfyui_image_scorer.domain.graph.node_proxy import NodeProxy
+from informative_pairs import image_detail_lines
 
 BORDER_WIDTH = 5
 display_ui: Any = getattr(_ipython_display, "display")
@@ -44,12 +45,14 @@ def thumbnail(
 
 
 def image_caption(node: NodeProxy, column: int, width: int) -> widgets.HTML:
+    details = "<br>".join(
+        [f"image {column} · {html.escape(node.filename)}", *image_detail_lines(node)]
+    )
     return widgets.HTML(
         value=(
-            f"<div style='font-size:12px;line-height:1.2;white-space:nowrap;"
-            f"overflow:hidden;text-overflow:ellipsis;max-width:{width}px'>"
-            f"image {column} · score {node.score:.3f} · {html.escape(node.filename)}"
-            f"</div>"
+            f"<div style='font-size:11px;line-height:1.25;white-space:normal;"
+            f"overflow-wrap:anywhere;word-break:break-word;max-width:{width}px'>"
+            f"{details}</div>"
         ),
         tooltip=node.filename,
     )

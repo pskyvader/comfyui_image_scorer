@@ -24,16 +24,24 @@ def filter_existing_pairs(
     check_same_path: bool = True,
 ) -> list[Pair]:
     """Drop compared or connected pairs, then cap the survivors at lru_size."""
-    filtered: list[Pair] = [
-        pair
-        for pair in pair_list
-        if canonicalize_pair(pair[0].filename, pair[1].filename)
-        not in existing_pair_set
-        and (
-            not check_same_path
-            or not cg.are_in_same_path(pair[0].filename, pair[1].filename)
+    if check_same_path:
+        mask = cg.reachable_pair_mask(
+            [(pair[0].filename, pair[1].filename) for pair in pair_list]
         )
-    ]
+        filtered: list[Pair] = [
+            pair
+            for index, pair in enumerate(pair_list)
+            if canonicalize_pair(pair[0].filename, pair[1].filename)
+            not in existing_pair_set
+            and not bool(mask[index])
+        ]
+    else:
+        filtered = [
+            pair
+            for pair in pair_list
+            if canonicalize_pair(pair[0].filename, pair[1].filename)
+            not in existing_pair_set
+        ]
     return filtered[: int(config["ranking"]["lru_size"])]
 
 
@@ -43,8 +51,9 @@ def _key_cascade_score(item: tuple[int, Pair]) -> int:
 
 def shortlist_by_cascade(pair_list: list[Pair], cg: CrystalGraphPort) -> list[Pair]:
     """Keep the highest-cascade pairs from an already lru-sized list."""
+    cap: int = cg.get_node_count() // 2
     scored: list[tuple[int, Pair]] = [
-        (min(cg.get_cascade_range(pair[0].filename, pair[1].filename)), pair)
+        (min(cg.get_cascade_range(pair[0].filename, pair[1].filename, cap)), pair)
         for pair in pair_list
     ]
     scored.sort(key=_key_cascade_score)

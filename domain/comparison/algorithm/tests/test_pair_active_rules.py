@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import ast
 from collections import deque
+from collections.abc import Sequence
 import inspect
 from dataclasses import dataclass
 from threading import Lock
 from typing import cast
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 
 from comfyui_image_scorer.domain.comparison.algorithm import (
@@ -117,7 +120,11 @@ class _Chain:
 
 class _Graph:
     def __init__(
-        self, chains: list[_Chain], node_count: int | None = None
+        self,
+        chains: list[_Chain],
+        node_count: int | None = None,
+        capped_better: dict[str, int] | None = None,
+        capped_worse: dict[str, int] | None = None,
     ) -> None:
         self.chains = chains
         self._node_count = (
@@ -125,6 +132,8 @@ class _Graph:
             if node_count is not None
             else len({node.filename for chain in chains for node in chain.nodes})
         )
+        self._capped_better = capped_better
+        self._capped_worse = capped_worse
 
     def get_node_count(self) -> int:
         return self._node_count
@@ -144,10 +153,30 @@ class _Graph:
     def are_in_same_path(self, filename_a: str, filename_b: str) -> bool:
         return filename_a == filename_b
 
+    def reachable_pair_mask(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> npt.NDArray[np.bool_]:
+        return np.array(
+            [self.are_in_same_path(a, b) for a, b in pairs], dtype=bool
+        )
+
     def get_cascade_range(
         self, _first: str, _second: str, _cap: int | None = None
     ) -> tuple[int, int]:
         return 0, 0
+
+    def get_capped_known_counts(
+        self, _cap: int
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        if self._capped_better is not None and self._capped_worse is not None:
+            return dict(self._capped_better), dict(self._capped_worse)
+        better: dict[str, int] = {}
+        worse: dict[str, int] = {}
+        for chain in self.chains:
+            for node in chain.nodes:
+                better[node.filename] = node.known_better_count
+                worse[node.filename] = node.known_worse_count
+        return better, worse
 
     def get_node(self, filename: str) -> NodeProxy | None:
         return next(
@@ -543,6 +572,128 @@ def test_chain_small_marks_recent_when_every_pair_is_filtered(
     assert list(processor.recent_images) == ["anchor"]
 
 
+def test_filter_to_middle_pool_uses_matching_count() -> None:
+    inside = _middle_node("inside", 2, 2)
+    edge = _middle_node("edge", 3, 1)
+    outside = _middle_node("outside", 4, 1)
+
+    kept, dropped = pair_active.filter_to_middle_pool(
+        [inside, edge, outside], 3
+    )
+
+    assert kept == [inside, edge]
+    assert dropped == 1
+
+
+def test_chain_middle_picks_side_from_closest_to_exit_then_highest_known_worse() -> None:
+    closer = _middle_node("closer", 2, 4)
+    better_a = _middle_node("better-a", 3, 2)
+    better_b = _middle_node("better-b", 1, 2)
+    graph = _Graph(
+        [],
+        node_count=10,
+        capped_better={"closer": 2, "better-a": 3, "better-b": 1},
+        capped_worse={"closer": 4, "better-a": 2, "better-b": 2},
+    )
+
+    result = pair_active.phase_chain_middle(
+        [closer, better_a, better_b],
+        set(),
+        cast("CrystalGraphPort", graph),
+        _processor(),
+    )
+
+    assert result is not None
+    assert result[0].filename == "closer"
+
+    closer = _middle_node("closer", 4, 0)
+    better_a = _middle_node("better-a", 3, 3)
+    better_b = _middle_node("better-b", 2, 1)
+    graph = _Graph(
+        [],
+        node_count=10,
+        capped_better={"closer": 4, "better-a": 3, "better-b": 2},
+        capped_worse={"closer": 0, "better-a": 3, "better-b": 1},
+    )
+
+    result = pair_active.phase_chain_middle(
+        [closer, better_a, better_b],
+        set(),
+        cast("CrystalGraphPort", graph),
+        _processor(),
+    )
+
+    assert result is not None
+    assert result[0].filename == "better-a"
+
+
+def test_chain_middle_picks_worse_side_node_with_highest_known_better() -> None:
+    exit_node = _middle_node("exit", 1, 5)
+    balanced = _middle_node("balanced", 4, 5)
+    better = _middle_node("better", 4, 4)
+    graph = _Graph(
+        [],
+        node_count=10,
+        capped_better={"exit": 1, "balanced": 4, "better": 4},
+        capped_worse={"exit": 5, "balanced": 5, "better": 4},
+    )
+
+    result = pair_active.phase_chain_middle(
+        [exit_node, balanced, better],
+        set(),
+        cast("CrystalGraphPort", graph),
+        _processor(),
+    )
+
+    assert result is not None
+    assert result[0].filename == "balanced"
+
+
+def test_chain_middle_anchor_uses_capped_opposite_within_side() -> None:
+    # Better side: total opposite (known_worse) would pick total-winner;
+    # capped opposite picks capped-winner. Side choice stays total-based.
+    setter = _middle_node("setter", 6, 0)
+    total_winner = _middle_node("total-winner", 5, 4)
+    capped_winner = _middle_node("capped-winner", 5, 3)
+    graph = _Graph(
+        [],
+        node_count=20,
+        capped_better={"setter": 6, "total-winner": 5, "capped-winner": 5},
+        capped_worse={"setter": 0, "total-winner": 1, "capped-winner": 4},
+    )
+
+    result = pair_active.phase_chain_middle(
+        [setter, total_winner, capped_winner],
+        set(),
+        cast("CrystalGraphPort", graph),
+        _processor(),
+    )
+
+    assert result is not None
+    assert result[0].filename == "capped-winner"
+
+    # Worse side mirror: sort by capped_better within the worse side.
+    setter = _middle_node("setter", 0, 6)
+    total_winner = _middle_node("total-winner", 4, 5)
+    capped_winner = _middle_node("capped-winner", 3, 5)
+    graph = _Graph(
+        [],
+        node_count=20,
+        capped_better={"setter": 0, "total-winner": 1, "capped-winner": 4},
+        capped_worse={"setter": 6, "total-winner": 5, "capped-winner": 5},
+    )
+
+    result = pair_active.phase_chain_middle(
+        [setter, total_winner, capped_winner],
+        set(),
+        cast("CrystalGraphPort", graph),
+        _processor(),
+    )
+
+    assert result is not None
+    assert result[0].filename == "capped-winner"
+
+
 def test_chain_middle_uses_half_set_bound_on_even_node_count() -> None:
     first = _middle_node("first", 2, 2)
     second = _middle_node("second", 3, 2)
@@ -633,7 +784,7 @@ def test_chain_middle_marks_anchor_recent_without_valid_opponents() -> None:
     assert list(processor.recent_images) == ["best-below"]
 
 
-def test_chain_middle_picks_closest_skill_from_shortlist(
+def test_chain_middle_picks_first_shortlist_pair_on_cascade_tie(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cfg = _config()
@@ -664,7 +815,7 @@ def test_chain_middle_picks_closest_skill_from_shortlist(
         _processor(),
     )
 
-    assert result == (anchor, close_score)
+    assert result == (anchor, close_count)
 
 
 def test_chain_middle_prefers_high_cascade_pairs(

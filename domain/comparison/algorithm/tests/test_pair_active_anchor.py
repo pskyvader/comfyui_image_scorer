@@ -10,10 +10,13 @@ in-memory stubs, with no graph or database involved.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from threading import Lock
 from typing import cast
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 
 from comfyui_image_scorer.domain.comparison.algorithm import (
@@ -60,6 +63,14 @@ class _FakePairingProcessor:
 class _Graph:
     def are_in_same_path(self, _a: str, _b: str) -> bool:
         return False
+
+    def get_node_count(self) -> int:
+        return 10
+
+    def reachable_pair_mask(
+        self, _pairs: Sequence[tuple[str, str]]
+    ) -> npt.NDArray[np.bool_]:
+        return np.zeros(len(_pairs), dtype=bool)
 
     def get_cascade_range(
         self, _first: str, _second: str, _cap: int | None = None

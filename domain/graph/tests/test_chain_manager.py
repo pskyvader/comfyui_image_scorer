@@ -7,7 +7,7 @@ performance test for large linear chains that scales via DATASET_SIZE.
 import logging
 import time
 import tqdm
-from ..chain_manager import ChainManager, cascade_cap
+from ..chain_manager import ChainManager
 from ....core.observability.logger import (
     get_logger,
     configure_package_logging,
@@ -341,9 +341,8 @@ def test_cascade_range_respects_cap() -> None:
         {"filename_a": "b", "filename_b": "c", "winner": "b"},
     ]
     cm = _build_manager(comparisons, all_filenames={"a", "b", "c"})
-    cap = cascade_cap(3)
+    cap = 1
 
-    assert cap == 1
     assert cm.get_cascade_range("b", "a", cap) == (0, 1)
     assert cm.get_cascade_range("b", "a", 0) == (0, 0)
     assert cm.get_cascade_range("b", "a", 100) == (0, 2)
@@ -361,6 +360,40 @@ def test_cascade_range_cap_uses_per_image_counts_for_contradiction_group() -> No
 
     assert cm.get_cascade_range("d", "a") == (0, 2)
     assert cm.get_cascade_range("d", "a", 1) == (0, 1)
+
+
+def test_cascade_range_cap_counts_facts_for_under_cap_recipients() -> None:
+    chains: list[list[str]] = [
+        ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+        ["b1", "b2", "b3"],
+        ["c1", "c2"],
+    ]
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": better, "filename_b": worse, "winner": better}
+        for chain in chains
+        for better, worse in zip(chain, chain[1:])
+    ]
+    cm = _build_manager(
+        comparisons, all_filenames={name for chain in chains for name in chain}
+    )
+    cap = 6
+
+    assert cm.get_cascade_range("a6", "b2") == (3, 6)
+    assert cm.get_cascade_range("a6", "b2", cap) == (3, 6)
+    assert cm.get_cascade_range("a1", "b2") == (1, 8)
+    assert cm.get_cascade_range("a1", "b2", cap) == (0, 7)
+    assert cm.get_cascade_range("a1", "a8", cap) == (0, 0)
+
+
+def test_cascade_range_cap_keeps_min_positive_for_nonextreme_over_cap_node() -> None:
+    chain: list[str] = [f"v{index}" for index in range(20)]
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": better, "filename_b": worse, "winner": better}
+        for better, worse in zip(chain, chain[1:])
+    ]
+    cm = _build_manager(comparisons, all_filenames=set(chain) | {"z0", "z1"})
+
+    assert cm.get_cascade_range("v5", "z0", 11) == (5, 14)
 
 
 def test_main_chain_positions_are_indexed_once() -> None:
@@ -429,6 +462,41 @@ def test_known_counts_treat_contradiction_group_as_one_unit() -> None:
         assert cm.get_node_known_worse_count(member) == 1
     assert cm.get_node_known_better_count("d") == 3
     assert cm.get_node_known_worse_count("d") == 0
+
+
+def test_capped_known_counts_restrict_sources_to_cap() -> None:
+    """Capped counts count only within-cap source groups, for a chosen cap."""
+    images = ["a", "b", "c", "d", "e"]
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+        {"filename_a": "c", "filename_b": "d", "winner": "c"},
+        {"filename_a": "d", "filename_b": "e", "winner": "d"},
+    ]
+
+    cm = _build_manager(comparisons, all_filenames=set(images))
+
+    # cap=2: only c (known 2/2) is within cap, so only facts about c count.
+    capped_better, capped_worse = cm.get_capped_known_counts(2)
+    assert capped_better == {"a": 0, "b": 0, "c": 0, "d": 1, "e": 1}
+    assert capped_worse == {"a": 1, "b": 1, "c": 0, "d": 0, "e": 0}
+
+    # cap covering every group reproduces the total known counts.
+    capped_better, capped_worse = cm.get_capped_known_counts(4)
+    for name in images:
+        assert capped_better[name] == cm.get_node_known_better_count(name)
+        assert capped_worse[name] == cm.get_node_known_worse_count(name)
+
+    # cap=0: no source groups within cap; best node has no worse facts.
+    capped_better, capped_worse = cm.get_capped_known_counts(0)
+    assert capped_worse["a"] == 0
+    assert all(value == 0 for value in capped_better.values())
+    assert all(value == 0 for value in capped_worse.values())
+
+    # Re-requesting an earlier cap recomputes correctly (single-entry cache).
+    capped_better, capped_worse = cm.get_capped_known_counts(2)
+    assert capped_worse["a"] == 1
+    assert capped_better["e"] == 1
 
 
 def test_real_data_performance() -> None:
@@ -527,3 +595,23 @@ def test_reachability_bits_match_are_in_same_path() -> None:
             or worse_bits[first_group] & (1 << second_group)
         )
         assert actual == cm.are_in_same_path(first, second)
+
+
+def test_reachable_pair_mask_matches_are_in_same_path() -> None:
+    comparisons: list[ComparisonRow] = [
+        {"filename_a": "a", "filename_b": "b", "winner": "a"},
+        {"filename_a": "b", "filename_b": "c", "winner": "b"},
+        {"filename_a": "c", "filename_b": "d", "winner": "c"},
+    ]
+    cm = _build_manager(comparisons, all_filenames={"a", "b", "c", "d", "missing"})
+    pairs = [
+        ("a", "b"),
+        ("b", "a"),
+        ("a", "d"),
+        ("d", "a"),
+        ("a", "missing"),
+    ]
+
+    assert cm.reachable_pair_mask(pairs).tolist() == [
+        cm.are_in_same_path(first, second) for first, second in pairs
+    ]

@@ -8,18 +8,9 @@ from textwrap import wrap
 import numpy as np
 from tqdm import tqdm
 
-from comfyui_image_scorer.domain.comparison.comparison_recorder import (
-    update_scores_after_comparison,
-)
 from comfyui_image_scorer.domain.graph.chain_manager import ChainManager
 from comfyui_image_scorer.domain.graph.node_proxy import NodeProxy
-from comfyui_image_scorer.domain.ports.repository import ImageRow
-from comfyui_image_scorer.infrastructure.persistence.comparisons_repository import (
-    add_comparison,
-)
-from comfyui_image_scorer.infrastructure.persistence.images_repository import (
-    update_image_rating_state,
-)
+from comfyui_image_scorer.domain.ports.graph import CrystalGraphPort
 
 SCORE_FORMS = ("public", "trueskill", "position")
 
@@ -95,42 +86,6 @@ def candidate_pairs(
     return pairs
 
 
-def drop_reachable_pairs(
-    pairs: Sequence[tuple[NodeProxy, NodeProxy]],
-    chain: ChainManager,
-) -> tuple[list[tuple[NodeProxy, NodeProxy]], int]:
-    group_of, better_bits, worse_bits = chain.get_reachability_bits()
-    group_count = len(better_bits)
-    byte_width = (group_count + 7) // 8
-    packed = np.zeros((group_count, byte_width), dtype=np.uint8)
-    with tqdm(
-        range(group_count), desc="Packing reachability", unit="group", delay=3
-    ) as bar:
-        for group in bar:
-            bits = better_bits[group] | worse_bits[group]
-            packed[group] = np.frombuffer(
-                bits.to_bytes(byte_width, "little"), dtype=np.uint8
-            )
-
-    indices = np.fromiter(
-        (group_of.get(node.filename, -1) for pair in pairs for node in pair),
-        dtype=np.int32,
-        count=2 * len(pairs),
-    )
-    first = indices[0::2]
-    second = indices[1::2]
-    known = (first >= 0) & (second >= 0)
-    reachable = np.zeros(len(pairs), dtype=bool)
-    if known.any():
-        words = second[known] >> 3
-        masks = (1 << (second[known] & 7)).astype(np.uint8)
-        reachable[known] = (first[known] == second[known]) | (
-            (packed[first[known], words] & masks) != 0
-        )
-    remaining = [pair for pair, blocked in zip(pairs, reachable) if not blocked]
-    return remaining, int(reachable.sum())
-
-
 def filter_pairs(
     pairs: Sequence[tuple[NodeProxy, NodeProxy]],
     sigma_threshold: float,
@@ -196,6 +151,20 @@ def rank_by_cascade(
     return scored[:keep_limit]
 
 
+def image_detail_lines(node: NodeProxy) -> list[str]:
+    lines = [
+        f"score {node.score:.3f}",
+        f"position {node.position_score}",
+        f"links {node.link_count}",
+        f"better/worse {node.known_better_count}/{node.known_worse_count}",
+    ]
+    if node.is_top():
+        lines.append("top")
+    elif node.is_bottom():
+        lines.append("bottom")
+    return lines
+
+
 def pair_titles(pairs: Sequence[tuple[NodeProxy, NodeProxy]]) -> list[str]:
     titles: list[str] = []
     for winner, loser in pairs:
@@ -209,14 +178,17 @@ def pair_titles(pairs: Sequence[tuple[NodeProxy, NodeProxy]]) -> list[str]:
                 loser.filename, width=28, break_long_words=True, break_on_hyphens=False
             )
         )
-        titles.append(f"WINNER\n{wrapped_winner}\nscore {winner.score:.3f}")
-        titles.append(f"LOSER\n{wrapped_loser}\nscore {loser.score:.3f}")
+        titles.append(
+            "WINNER\n" + "\n".join([wrapped_winner, *image_detail_lines(winner)])
+        )
+        titles.append("LOSER\n" + "\n".join([wrapped_loser, *image_detail_lines(loser)]))
     return titles
 
 
 def add_pairs(
     pairs: Sequence[tuple[NodeProxy, NodeProxy]],
     preview: bool,
+    graph: CrystalGraphPort,
 ) -> int:
     timestamp = datetime.now(timezone.utc).isoformat()
     added = 0
@@ -227,34 +199,13 @@ def add_pairs(
             if preview:
                 bar.update(1)
                 continue
-            identifier = add_comparison(
+            identifier = graph.add_link(
                 filename_a=loser.filename,
                 filename_b=winner.filename,
                 winner=winner.filename,
                 timestamp=timestamp,
             )
             if identifier:
-                winner_row: ImageRow = winner.data
-                loser_row: ImageRow = loser.data
-                winner_row, loser_row = update_scores_after_comparison(
-                    winner_row, loser_row
-                )
-                update_image_rating_state(
-                    filename=winner.filename,
-                    score=float(winner_row["score"]),
-                    rating_mu=float(winner_row["rating_mu"]),
-                    rating_sigma=float(winner_row["rating_sigma"]),
-                    comparison_count=int(winner_row["comparison_count"]),
-                    touch_timestamp=True,
-                )
-                update_image_rating_state(
-                    filename=loser.filename,
-                    score=float(loser_row["score"]),
-                    rating_mu=float(loser_row["rating_mu"]),
-                    rating_sigma=float(loser_row["rating_sigma"]),
-                    comparison_count=int(loser_row["comparison_count"]),
-                    touch_timestamp=True,
-                )
                 added += 1
             bar.update(1)
     return added if not preview else 0
