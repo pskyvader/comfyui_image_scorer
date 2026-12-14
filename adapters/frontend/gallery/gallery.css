@@ -12,6 +12,24 @@
     flex-direction: column;
 }
 
+/* SortableJS drag handles: touch dragging must not scroll the page. */
+.drag-handle {
+    touch-action: none;
+    cursor: grab;
+    flex-shrink: 0;
+}
+
+.drag-handle:active {
+    cursor: grabbing;
+}
+
+/* Empty groups stay drop targets for terms dragged between groups. */
+.group-terms:empty {
+    min-height: 44px;
+    border: 1px dashed rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+}
+
 .gallery-item:hover {
     border-color: #8b5cf6;
     transform: scale(1.02);

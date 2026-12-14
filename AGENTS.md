@@ -8,7 +8,7 @@ These rules govern every change inside `comfyui_image_scorer`. They are complete
 - Keep changes small, direct, and limited to the owning layer.
 - Preserve public APIs, node names, workflow compatibility, model-loading behavior, and file layout unless replacement is explicit.
 - Do not revert user changes or unrelated work.
-- Do not add telemetry, analytics, uploads, update checks, remote config, or other outbound internet paths. Model downloads are explicit user actions.
+- Do not add telemetry, analytics, uploads, update checks, remote config, or any path that sends user data outbound. Model downloads are explicit user actions.
 - Treat legacy reference material as read-only.
 - `FUNCTION_INDEX.md` is a live current-state inventory. It may describe only files, symbols, ownership, and behavior that exist now; it must not describe planned interfaces, future migrations, removed APIs, or acceptance criteria. Update it after any change that alters the live tree, symbols, ownership, or public interfaces.
 
@@ -69,7 +69,6 @@ The dependency direction is `core -> domain -> application -> adapters`. Infrast
 - The supported database filename is `cache.db`.
 - Startup schema initialization and in-memory graph loading are allowed.
 - Automatic destructive database deletion or rebuild is not allowed. A database rebuild is an explicit operator action and must clearly warn that it clears and repopulates data from ranked-file metadata.
-- Runtime loading is offline. Only explicit user-requested model downloads may access the network.
 - Keep filesystem, persistence, history, and graph ownership at their proper boundaries. Do not move behavior across layers merely to silence a check.
 
 ## Tests and validation

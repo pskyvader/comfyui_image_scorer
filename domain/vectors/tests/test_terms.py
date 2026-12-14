@@ -1,6 +1,7 @@
 import pytest
 
 from ..terms import (
+    common_prompt_partials,
     extract_weight_from_paren,
     clean_term,
     filter_terms,
@@ -187,3 +188,84 @@ def test_filter_terms_with_connectors():
 def test_extract_weight_from_paren(text: str, expected: tuple[str, float]):
     """Verifies weight extraction from parenthetical strings."""
     assert extract_weight_from_paren(text) == expected
+
+
+# --- common_prompt_partials ---
+def _parts_by_name(result: list[tuple[str, float, float]]) -> dict[str, tuple[float, float]]:
+    return {part: (low, high) for part, low, high in result}
+
+
+def test_common_prompt_partials_shared_phrase():
+    result = common_prompt_partials(
+        [[("woman in red dress", 1.0)], [("woman in red hat", 1.2)]],
+        set(),
+    )
+    parts = _parts_by_name(result)
+    assert parts["woman in red"] == (1.0, 1.2)
+    assert all(
+        part not in longer
+        for part, _low, _high in result
+        for longer, _l, _h in result
+        if longer != part
+    )
+
+
+def test_common_prompt_partials_subword_match():
+    result = common_prompt_partials(
+        [[("short skirt", 1.0)], [("wearing a miniskirt", 1.0)]],
+        set(),
+    )
+    assert _parts_by_name(result)["skirt"] == (1.0, 1.0)
+
+
+def test_common_prompt_partials_single_word_and_three_images():
+    result = common_prompt_partials(
+        [
+            [("red dress", 1.0), ("forest", 1.0)],
+            [("dark red", 1.1), ("forest path", 1.0)],
+            [("red shoes", 0.9), ("deep forest", 1.0)],
+        ],
+        set(),
+    )
+    parts = _parts_by_name(result)
+    assert parts["red"] == (0.9, 1.1)
+    assert parts["forest"] == (1.0, 1.0)
+
+
+def test_common_prompt_partials_requires_all_images():
+    result = common_prompt_partials(
+        [
+            [("shared phrase here", 1.0)],
+            [("shared phrase here", 1.0)],
+            [("something else entirely", 1.0)],
+        ],
+        set(),
+    )
+    assert "shared phrase" not in _parts_by_name(result)
+    assert result == []
+
+
+def test_common_prompt_partials_excludes_exact_term_fragments():
+    result = common_prompt_partials(
+        [[("forest", 1.0)], [("forest", 1.2)]],
+        {"forest"},
+    )
+    assert result == []
+
+
+def test_common_prompt_partials_excludes_stopword_only_fragments():
+    result = common_prompt_partials(
+        [[("cat in a hat", 1.0)], [("dog in a coat", 1.0)]],
+        set(),
+    )
+    assert result == []
+
+
+def test_common_prompt_partials_min_length_and_empty_inputs():
+    result = common_prompt_partials(
+        [[("cat", 1.0)], [("cats", 1.0)]],
+        set(),
+    )
+    assert _parts_by_name(result)["cat"] == (1.0, 1.0)
+    assert common_prompt_partials([[("cat", 1.0)]], set()) == []
+    assert common_prompt_partials([[], [("cat", 1.0)]], set()) == []

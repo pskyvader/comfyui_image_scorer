@@ -33,7 +33,7 @@ from ...core.io.serialization import (
 from ...core.utilities.concurrency import parallel_for
 from ...core.filesystem.paths import image_root_processed, output_dir
 from ...domain.vectors.helpers import flatten_entry
-from ...domain.vectors.terms import extract_terms
+from ...domain.vectors.terms import common_prompt_partials, extract_terms
 from ...domain.analysis.trueskill import (
     INITIAL_MEAN,
     INITIAL_UNCERTAINTY,
@@ -172,34 +172,70 @@ class PairingProcessor:
         parameters.extend((name, "lora", weight) for name, weight in lora_links)
         self._graph.set_image_parameters(filename, parameters)
 
+    def _image_metadata_fields(self, filename: str) -> dict[str, object] | None:
+        fields = (
+            "steps", "cfg", "denoise", "sampler", "scheduler", "clip_skip",
+            "seed", "width", "height", "batch_size", "image_noise",
+        )
+        node = self._graph.get_node(filename)
+        if node is None:
+            return None
+        score = float(node.data["score"])
+        companion = self._path_ops.compute_path(filename, score).with_suffix(".json")
+        if not file_exists(str(companion)):
+            return None
+        flat = flatten_entry(read_json(str(companion)))
+        entry: dict[str, object] = {}
+        for field in fields:
+            if field in flat:
+                value = flat[field]
+                entry[field] = (
+                    round(float(value), 6) if isinstance(value, (int, float)) else value
+                )
+        return entry
+
+    def describe_image_properties(self, filename: str) -> dict[str, object]:
+        """Return one image's indexed parameters and metadata fields."""
+        parameters = [
+            {
+                "name": name,
+                "type": kind,
+                "min_weight": weight,
+                "max_weight": weight,
+                "partial": False,
+            }
+            for name, kind, weight in self._graph.list_image_parameters(filename)
+        ]
+        return {
+            "parameters": parameters,
+            "metadata": self._image_metadata_fields(filename) or {},
+        }
+
     def describe_common_properties(self, filenames: list[str]) -> dict[str, object]:
-        """Return parameter names and metadata fields shared by all given images."""
+        """Return parameter names and metadata fields shared by all given images.
+
+        Prompt terms shared only in part are reported alongside the exact matches,
+        flagged with ``partial`` so callers can style them differently.
+        """
         fields = (
             "steps", "cfg", "denoise", "sampler", "scheduler", "clip_skip",
             "seed", "width", "height", "batch_size", "image_noise",
         )
         metadata: list[dict[str, object]] = []
         weights: dict[tuple[str, str], list[float]] = {}
+        per_image_prompt_terms: list[list[tuple[str, float]]] = []
 
         for filename in filenames:
-            node = self._graph.get_node(filename)
-            if node is None:
+            entry = self._image_metadata_fields(filename)
+            if entry is None:
                 continue
-            score = float(node.data["score"])
-            companion = self._path_ops.compute_path(filename, score).with_suffix(".json")
-            if not file_exists(str(companion)):
-                continue
-            flat = flatten_entry(read_json(str(companion)))
-            entry: dict[str, object] = {}
-            for field in fields:
-                if field in flat:
-                    value = flat[field]
-                    entry[field] = (
-                        round(float(value), 6) if isinstance(value, (int, float)) else value
-                    )
             metadata.append(entry)
+            prompt_terms: list[tuple[str, float]] = []
             for name, kind, weight in self._graph.list_image_parameters(filename):
                 weights.setdefault((name, kind), []).append(weight)
+                if kind == "prompt":
+                    prompt_terms.append((name, weight))
+            per_image_prompt_terms.append(prompt_terms)
 
         if not metadata:
             return {"files": 0, "parameters": [], "metadata": {}}
@@ -210,16 +246,34 @@ class PairingProcessor:
             if len(values) == len(metadata) and all(value == values[0] for value in values):
                 shared_metadata[field] = values[0]
 
-        shared_parameters = [
+        shared_parameters: list[dict[str, object]] = [
             {
                 "name": name,
                 "type": kind,
                 "min_weight": min(linked),
                 "max_weight": max(linked),
+                "partial": False,
             }
             for (name, kind), linked in weights.items()
             if len(linked) == len(metadata)
         ]
+        exact_prompt_terms = {
+            str(item["name"])
+            for item in shared_parameters
+            if item["type"] == "prompt"
+        }
+        for part, min_weight, max_weight in common_prompt_partials(
+            per_image_prompt_terms, exact_prompt_terms
+        ):
+            shared_parameters.append(
+                {
+                    "name": part,
+                    "type": "prompt",
+                    "min_weight": min_weight,
+                    "max_weight": max_weight,
+                    "partial": True,
+                }
+            )
         shared_parameters.sort(key=lambda item: (str(item["type"]), str(item["name"])))
         return {
             "files": len(metadata),

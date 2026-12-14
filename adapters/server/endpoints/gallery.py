@@ -17,18 +17,28 @@ logger: ModuleLogger = get_logger(__name__)
 
 
 class SearchTerm(BaseModel):
-    """One weighted term in the structured gallery search expression."""
+    """One weighted term in the structured gallery search expression.
 
-    kind: Literal["prompt", "model", "lora"]
+    Null weights mean the term matches at every weight; a range is only
+    applied when both bounds are given.
+    """
+
+    kind: Literal["prompt", "model", "lora", "filename"]
     term: str = Field(..., min_length=1)
-    min_weight: float = Field(1.0, ge=-3.0, le=2.0)
-    max_weight: float = Field(1.5, ge=-3.0, le=2.0)
+    min_weight: float | None = Field(default=None, ge=-3.0, le=2.0)
+    max_weight: float | None = Field(default=None, ge=-3.0, le=2.0)
     connector: Literal["and", "or"] = "and"
     negate: bool = False
 
     @model_validator(mode="after")
     def _check_range(self) -> SearchTerm:
-        if self.min_weight > self.max_weight:
+        if (self.min_weight is None) != (self.max_weight is None):
+            raise ValueError("min_weight and max_weight must be given together or both be null")
+        if (
+            self.min_weight is not None
+            and self.max_weight is not None
+            and self.min_weight > self.max_weight
+        ):
             raise ValueError("min_weight must not exceed max_weight")
         return self
 
@@ -97,18 +107,35 @@ def list_images():
     if not groups and payload.terms:
         groups = [SearchGroup(terms=payload.terms)]
     terms = [term for group in groups for term in group.terms]
-    term_sets = [
-        deps.graph.find_images_for_parameter(
-            term.term, term.kind, term.min_weight, term.max_weight
-        )
-        for term in terms
-    ]
+    term_sets: list[set[str]] = []
+    for term in terms:
+        if term.kind == "filename":
+            needle = term.term.lower()
+            term_sets.append(
+                {
+                    node.data["filename"]
+                    for node in nodes
+                    if needle in node.data["filename"].lower()
+                }
+            )
+        else:
+            term_sets.append(
+                deps.graph.find_images_for_parameter(
+                    term.term,
+                    term.kind,
+                    term.min_weight if term.min_weight is not None else float("-inf"),
+                    term.max_weight if term.max_weight is not None else float("inf"),
+                )
+            )
     # Before the first rebuild the parameter tables are empty; keep prompt
     # search usable from the raw prompt tags until that rebuild happens.
     for index, term in enumerate(terms):
         if term_sets[index] or term.kind != "prompt":
             continue
-        if not (term.min_weight <= 1.0 <= term.max_weight):
+        in_default_range = term.min_weight is None or (
+            term.max_weight is not None and term.min_weight <= 1.0 <= term.max_weight
+        )
+        if not in_default_range:
             continue
         needle = term.term.lower()
         term_sets[index] = {
@@ -215,10 +242,12 @@ def list_images():
 
 @gallery_bp.route("/image/<path:filename>", methods=["GET"])
 def get_image_info(filename: str):
-    node = get_server_deps().graph.get_node(filename)
+    deps = get_server_deps()
+    node = deps.graph.get_node(filename)
     if node is None:
         result = jsonify({"error": "Image not found"}), 404
         return result
+    properties = deps.pairing_processor.describe_image_properties(node.filename)
     result = jsonify(
         {
             "filename": node.filename,
@@ -226,6 +255,8 @@ def get_image_info(filename: str):
             "link_count": node.link_count,
             "last_compared_at": node.last_compared_at,
             "prompt_tags": node.prompt_tags,
+            "parameters": properties["parameters"],
+            "metadata": properties["metadata"],
         }
     )
     return result
@@ -282,11 +313,21 @@ def common_properties():
 @gallery_bp.route("/options", methods=["GET"])
 def list_parameter_options():
     kind = request.args.get("kind", "prompt")
-    if kind not in ("prompt", "model", "lora"):
+    if kind not in ("prompt", "model", "lora", "filename"):
         result = jsonify({"error": "Invalid parameter kind"}), 400
         return result
     prefix = request.args.get("prefix", "").strip()
     deps = get_server_deps()
+    if kind == "filename":
+        options = sorted(
+            {
+                node.data["filename"]
+                for node in deps.graph.get_all_nodes()
+                if prefix.lower() in node.data["filename"].lower()
+            }
+        )
+        result = jsonify({"options": options})
+        return result
     rows = deps.graph.list_parameters(kind, prefix)
     options = [row["name"] for row in rows]
     if not options and kind == "prompt":
@@ -297,7 +338,7 @@ def list_parameter_options():
                 if value and prefix.lower() in value.lower():
                     values.add(value)
         options = sorted(values)
-    result = jsonify({"options": options[:100]})
+    result = jsonify({"options": options})
     return result
 
 

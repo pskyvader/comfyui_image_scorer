@@ -59,7 +59,7 @@
             Join appears before each term or group and joins it to the previous one. AND has priority over OR, like multiplication over addition:
             <code>a AND b OR c</code> is <code>(a AND b) OR c</code>;
             <code>a OR b OR c AND d OR e AND f</code> is <code>a OR b OR (c AND d) OR (e AND f)</code>.
-            Terms inside a group are evaluated first. Check NOT to exclude images matching that term, e.g. <code>a AND b AND NOT c</code>. Model and LoRA rows use the multi-select box. Weight sliders run from -3.0 to 2.0 and default to 1.0–1.5.
+            Terms inside a group are evaluated first. Press NOT to exclude images matching that term, e.g. <code>a AND b AND NOT c</code>. Model and LoRA rows use the multi-select box; Filename rows search file names. The checkbox enables/disables its group or term, the chevron collapses a group, and dragging a ⠿ handle (long-press on touch) moves terms (also between groups) or whole groups. Weights match at every value until Limit is checked; sliders then run from -3.0 to 2.0 and default to 1.0–1.5.
         </p>
     </div>
 
@@ -121,7 +121,7 @@
         <img id="modal-image" src="" alt="Full size"
             class="max-w-full max-h-[70vh] md:max-h-[80vh] object-contain rounded-xl shadow-2xl border border-white/10 mb-4 bg-dark-900 flex-shrink-0">
         <div class="glass p-4 md:p-6 rounded-xl text-center w-full max-w-4xl border border-white/10 flex-shrink-0 mb-8">
-            <p id="modal-filename" class="text-white font-medium break-all mb-4 text-xs md:text-sm opacity-80"></p>
+            <p id="modal-filename" class="text-white font-medium break-all mb-4 text-xs md:text-sm opacity-80 cursor-pointer underline decoration-dotted decoration-gray-500 underline-offset-4" title="Add filename to search"></p>
             <div id="modal-metadata" class="flex flex-wrap justify-center gap-3 text-[10px] md:text-xs">
                 <!-- Injected by JS -->
             </div>
@@ -131,6 +131,13 @@
                 <span class="text-gray-400 block uppercase text-[8px] tracking-widest mb-2">Tags</span>
                 <div id="tags-container"
                     class="bg-dark-900/50 p-3 rounded-lg border border-white/5 text-[10px] text-gray-300 text-left leading-relaxed italic break-words">
+                    <!-- Injected by JS -->
+                </div>
+            </div>
+
+            <!-- Parameters Section -->
+            <div id="modal-parameters" class="mt-4 pt-4 border-t border-white/5 hidden text-left">
+                <div id="modal-parameters-content" class="text-xs text-gray-300 space-y-3">
                     <!-- Injected by JS -->
                 </div>
             </div>

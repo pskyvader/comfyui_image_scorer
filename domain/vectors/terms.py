@@ -6,6 +6,10 @@ from ...core.configuration.settings import config
 
 WeightedTerm = tuple[str, float, int]
 
+STOPWORDS: frozenset[str] = frozenset({"a", "an", "the", "in", "is", "at", "to", "by", "of"})
+
+COMMON_PARTIAL_MIN_LENGTH = 3
+
 
 def implicit_parentheses_multiplier() -> float:
     """Weight extract_terms applies to every implicit-parentheses level."""
@@ -128,13 +132,11 @@ def filter_terms(
 ) -> tuple[list[WeightedTerm], list[WeightedTerm]]:
     """Removes standard stopwords unless they are protected by the user's sets.
     Returns (kept, filtered_out)."""
-    stopwords: set[str] = {"a", "an", "the", "in", "is", "at", "to", "by", "of"}
-
     kept: list[WeightedTerm] = []
     filtered: list[WeightedTerm] = []
     for term, weight, idx in terms:
         if " " not in term:
-            if term in stopwords and term not in connectors and term not in splitters:
+            if term in STOPWORDS and term not in connectors and term not in splitters:
                 filtered.append((term, weight, idx))
                 continue
         if term:
@@ -161,6 +163,64 @@ def deduplicate_terms(
             best[term] = (weight, idx)
     result: list[WeightedTerm] = [(t, w, i) for t, (w, i) in best.items()]
     return result, duplicates
+
+
+def common_prompt_partials(
+    per_image_terms: list[list[tuple[str, float]]],
+    excluded_terms: set[str],
+) -> list[tuple[str, float, float]]:
+    """Return maximal prompt substrings shared by every image, with weight ranges.
+
+    Candidates are substrings (at least ``COMMON_PARTIAL_MIN_LENGTH`` chars) of the
+    terms of the image with the fewest prompt characters. A candidate qualifies when
+    it occurs in at least one term of every image. Longest-first greedy acceptance
+    then keeps only maximal matches: no returned part is a substring of another.
+    Parts contained in an excluded (already exactly shared) term, or made only of
+    stopwords and single characters (fragments like ``n a`` from ``in a``), are
+    dropped. Each result is ``(part, min_weight, max_weight)`` over
+    the weights of the terms containing the part, across all images.
+    """
+    if len(per_image_terms) < 2 or any(not terms for terms in per_image_terms):
+        return []
+    source = min(
+        per_image_terms,
+        key=lambda terms: sum(len(name) for name, _weight in terms),
+    )
+    candidates: set[str] = set()
+    for name, _weight in source:
+        normalized = " ".join(name.split())
+        for start in range(len(normalized)):
+            for end in range(start + COMMON_PARTIAL_MIN_LENGTH, len(normalized) + 1):
+                part = normalized[start:end].strip()
+                if len(part) >= COMMON_PARTIAL_MIN_LENGTH:
+                    candidates.add(part)
+
+    def containing_weights(part: str, terms: list[tuple[str, float]]) -> list[float]:
+        return [weight for name, weight in terms if part in name]
+
+    qualifying: list[str] = []
+    for part in candidates:
+        if any(part in excluded for excluded in excluded_terms):
+            continue
+        if all(token in STOPWORDS or len(token) == 1 for token in part.split()):
+            continue
+        if all(containing_weights(part, terms) for terms in per_image_terms):
+            qualifying.append(part)
+    qualifying.sort(key=lambda part: (-len(part), part))
+
+    accepted: list[str] = []
+    for part in qualifying:
+        if any(part in kept for kept in accepted):
+            continue
+        accepted.append(part)
+
+    results: list[tuple[str, float, float]] = []
+    for part in accepted:
+        weights: list[float] = []
+        for terms in per_image_terms:
+            weights.extend(containing_weights(part, terms))
+        results.append((part, min(weights), max(weights)))
+    return results
 
 
 def _extract_recursive(

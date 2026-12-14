@@ -34,6 +34,8 @@ class GalleryView {
         this.els = {};
         this.selectedImages = [];
         this.commonSelection = [];
+        this.searchGroups = null;
+        this._debouncedSearch = Utils.debounce(() => this.search(), 300);
     }
 
     // ── API methods ──────────────────────────────────────────────────
@@ -99,6 +101,8 @@ class GalleryView {
             modalHistory: document.getElementById("modal-history"),
             modalTags: document.getElementById("modal-tags"),
             tagsContainer: document.getElementById("tags-container"),
+            modalParameters: document.getElementById("modal-parameters"),
+            modalParametersContent: document.getElementById("modal-parameters-content"),
             historyWins: document.getElementById("history-wins"),
             historyLosses: document.getElementById("history-losses"),
             modalSelectBtn: document.getElementById("modal-select-btn"),
@@ -108,246 +112,6 @@ class GalleryView {
             commonClose: document.getElementById("common-close"),
             commonContent: document.getElementById("common-content"),
         };
-    }
-
-    readGroups() {
-        if (!this.els.searchGroups) {
-            return [];
-        }
-        const clamp = (value) => Math.min(2, Math.max(-3, parseFloat(value) || 0));
-        return Array.from(this.els.searchGroups.querySelectorAll(".search-group"))
-            .map((group) => {
-                const terms = Array.from(group.querySelectorAll(".term-row"))
-                    .flatMap((row) => {
-                        const kind = row.querySelector(".term-kind").value;
-                        const input = row.querySelector(".term-input");
-                        const select = row.querySelector(".term-select");
-                        const values = kind === "prompt"
-                            ? [input.value.trim()].filter(Boolean)
-                            : Array.from(select.selectedOptions).map((option) => option.value);
-                        const min = clamp(row.querySelector(".term-min").value);
-                        const max = clamp(row.querySelector(".term-max").value);
-                        const connector = row.querySelector(".term-connector").value;
-                        const negate = row.querySelector(".term-negate").checked;
-                        return values.map((term) => ({
-                            kind,
-                            term,
-                            min_weight: Math.min(min, max),
-                            max_weight: Math.max(min, max),
-                            connector,
-                            negate,
-                        }));
-                    });
-                return {
-                    connector: group.querySelector(".group-connector")?.value || "and",
-                    terms,
-                };
-            })
-            .filter((group) => group.terms.length > 0);
-    }
-
-    groupsAsFilters() {
-        return this.readGroups();
-    }
-
-    addGroup(saved = {}) {
-        const group = document.createElement("div");
-        group.className = "search-group w-full flex flex-col gap-2 rounded-lg border border-white/10 bg-dark-800/30 p-3";
-        group.innerHTML = `
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                    <span class="text-[9px] uppercase text-gray-500">Join group</span>
-                    <select class="group-connector bg-dark-900 border border-gray-700 rounded px-2 py-1 text-xs text-white">
-                        <option value="and">AND</option>
-                        <option value="or">OR</option>
-                    </select>
-                </div>
-                <button type="button" class="group-remove px-2 py-1 text-xs rounded border border-white/10 text-gray-400 hover:text-white">Remove group</button>
-            </div>
-            <div class="group-terms flex flex-col gap-2"></div>
-            <button type="button" class="group-add-term w-fit px-2 py-1 text-xs rounded border border-purple-500/30 text-purple-300">+ Add term</button>
-        `;
-        group.querySelector(".group-connector").value = saved.connector || "and";
-        const container = group.querySelector(".group-terms");
-        group.querySelector(".group-add-term").onclick = () => {
-            this.addTermRow(container);
-            this.saveFilters();
-        };
-        group.querySelector(".group-remove").onclick = () => {
-            group.remove();
-            this.updateConnectors();
-            this.saveFilters();
-            this.search();
-        };
-        this.els.searchGroups.appendChild(group);
-        const terms = saved.terms?.length ? saved.terms : saved.term ? [saved.term] : [{}];
-        for (const term of terms) {
-            this.addTermRow(container, term);
-        }
-        this.updateConnectors();
-        return group;
-    }
-
-    addTermRow(container, saved = {}) {
-        const row = document.createElement("div");
-        row.className = "term-row flex flex-col gap-2 w-full rounded-lg border border-white/5 bg-dark-800/40 p-3 sm:flex-row sm:flex-wrap sm:items-end";
-        const listId = `search-term-options-${Math.random().toString(36).slice(2)}`;
-        row.innerHTML = `
-            <div class="flex flex-col gap-1 w-full sm:w-20">
-                <span class="text-[9px] uppercase text-gray-500">Join</span>
-                <select class="term-connector bg-dark-900 border border-gray-700 rounded px-2 py-1 text-xs text-white w-full">
-                    <option value="and">AND</option>
-                    <option value="or">OR</option>
-                </select>
-            </div>
-            <div class="flex flex-col gap-1 w-full sm:w-20">
-                <span class="text-[9px] uppercase text-gray-500">NOT</span>
-                <label class="flex items-center gap-1 h-8 text-[10px] text-gray-300">
-                    <input type="checkbox" class="term-negate accent-purple-500"> Exclude
-                </label>
-            </div>
-            <div class="flex flex-col gap-1 w-full sm:w-24">
-                <span class="text-[9px] uppercase text-gray-500">Type</span>
-                <select class="term-kind bg-dark-900 border border-gray-700 rounded px-2 py-1 text-xs text-white w-full">
-                    <option value="prompt">Prompt</option>
-                    <option value="model">Model</option>
-                    <option value="lora">LoRA</option>
-                </select>
-            </div>
-            <div class="flex flex-col gap-1 w-full sm:w-auto sm:flex-1">
-                <span class="term-input-label text-[9px] uppercase text-gray-500">Term</span>
-                <input class="term-input bg-dark-900 border border-gray-700 rounded px-2 py-1 text-xs text-white w-full" list="${listId}" placeholder="term" autocomplete="off">
-                <datalist id="${listId}"></datalist>
-            </div>
-            <div class="flex flex-col gap-1 w-full sm:w-auto">
-                <span class="term-select-label text-[9px] uppercase text-gray-500 hidden">Select one or more</span>
-                <select class="term-select hidden bg-dark-900 border border-gray-700 rounded px-2 py-1 text-xs text-white w-full sm:w-40" multiple size="4"></select>
-            </div>
-            <div class="flex flex-col gap-1 w-full sm:flex-1">
-                <span class="text-[9px] text-gray-500">Weight <span class="term-weight-display">1.0 - 1.5</span></span>
-                <div class="relative h-6 w-full">
-                    <div class="slider-track"></div>
-                    <input class="range-slider term-min" type="range" min="-3" max="2" step="0.05" value="1" title="Minimum weight">
-                    <input class="range-slider term-max" type="range" min="-3" max="2" step="0.05" value="1.5" title="Maximum weight">
-                </div>
-            </div>
-            <button type="button" class="term-remove w-full sm:w-auto px-2 py-1 text-xs rounded border border-white/10 text-gray-400 hover:text-white" title="Remove term">×</button>
-        `;
-        const savedTerms = saved.values?.length ? saved.values : saved.terms?.length ? saved.terms : saved.term ? [saved.term] : [];
-        const kind = saved.kind || "prompt";
-        row.querySelector(".term-kind").value = kind;
-        row.querySelector(".term-input").value = kind === "prompt" ? (savedTerms[0] || "") : "";
-        row.querySelector(".term-min").value = saved.min_weight ?? 1;
-        row.querySelector(".term-max").value = saved.max_weight ?? 1.5;
-        row.querySelector(".term-connector").value = saved.connector || "and";
-        row.querySelector(".term-negate").checked = !!saved.negate;
-        row._savedTerms = savedTerms;
-        row.querySelector(".term-remove").onclick = () => {
-            row.remove();
-            this.updateConnectors();
-            this.saveFilters();
-            this.search();
-        };
-        const minInput = row.querySelector(".term-min");
-        const maxInput = row.querySelector(".term-max");
-        const updateWeight = (changed) => {
-            if (parseFloat(minInput.value) > parseFloat(maxInput.value)) {
-                (changed === "min" ? maxInput : minInput).value = changed === "min" ? minInput.value : maxInput.value;
-            }
-            row.querySelector(".term-weight-display").textContent =
-                `${parseFloat(minInput.value).toFixed(1)} - ${parseFloat(maxInput.value).toFixed(1)}`;
-        };
-        minInput.addEventListener("input", () => updateWeight("min"));
-        maxInput.addEventListener("input", () => updateWeight("max"));
-        updateWeight();
-
-        const kindSelect = row.querySelector(".term-kind");
-        kindSelect.addEventListener("change", () => {
-            this.applyTermKind(row);
-            this.loadTermOptions(row);
-        });
-        row.querySelector(".term-input").addEventListener("input", () => {
-            if (kindSelect.value === "prompt") {
-                this.loadTermOptions(row);
-            }
-        });
-        container.appendChild(row);
-        this.applyTermKind(row);
-        this.updateConnectors();
-        this.loadTermOptions(row);
-        return row;
-    }
-
-    updateConnectors() {
-        if (!this.els.searchGroups) return;
-        Array.from(this.els.searchGroups.querySelectorAll(".search-group")).forEach((group, groupIndex) => {
-            const groupConnector = group.querySelector(".group-connector");
-            if (groupConnector) {
-                groupConnector.disabled = groupIndex === 0;
-                groupConnector.title = groupIndex === 0
-                    ? "The first group has no join operator"
-                    : "Joins this group with the previous group";
-            }
-            Array.from(group.querySelectorAll(".term-row")).forEach((row, termIndex) => {
-                const connector = row.querySelector(".term-connector");
-                if (!connector) return;
-                connector.disabled = termIndex === 0;
-                connector.title = termIndex === 0
-                    ? "The first term has no join operator"
-                    : "Joins this term with the previous term in the group";
-            });
-        });
-    }
-
-    applyTermKind(row) {
-        const kind = row.querySelector(".term-kind").value;
-        row.querySelector(".term-input").classList.toggle("hidden", kind !== "prompt");
-        row.querySelector(".term-select").classList.toggle("hidden", kind === "prompt");
-        row.querySelector(".term-select-label").classList.toggle("hidden", kind === "prompt");
-        row.querySelector(".term-select-label").textContent =
-            kind === "prompt" ? "" : `${kind === "model" ? "Models" : "LoRAs"} — select one or more`;
-    }
-
-    async loadTermOptions(row) {
-        const kind = row.querySelector(".term-kind").value;
-        const prefix = kind === "prompt" ? row.querySelector(".term-input").value.trim() : "";
-        try {
-            const result = await api._get(
-                `/gallery/options?kind=${encodeURIComponent(kind)}&prefix=${encodeURIComponent(prefix)}`
-            );
-            if (kind === "prompt") {
-                const datalist = row.querySelector("datalist");
-                datalist.replaceChildren(
-                    ...result.options.map((value) => {
-                        const option = document.createElement("option");
-                        option.value = value;
-                        return option;
-                    })
-                );
-                return;
-            }
-            const select = row.querySelector(".term-select");
-            const selected = new Set(
-                Array.from(select.selectedOptions).map((option) => option.value).concat(row._savedTerms || [])
-            );
-            const options = result.options.map((value) => {
-                const option = document.createElement("option");
-                option.value = value;
-                option.textContent = value;
-                option.selected = selected.has(value);
-                return option;
-            });
-            if (!options.length) {
-                const empty = document.createElement("option");
-                empty.disabled = true;
-                empty.textContent = "No options indexed — rebuild the database";
-                options.push(empty);
-            }
-            select.replaceChildren(...options);
-            row._savedTerms = [];
-        } catch (e) {
-            galleryLogger.error("Term options failed", e);
-        }
     }
 
     activeScoreRange() {
@@ -403,7 +167,7 @@ class GalleryView {
             this.saveFilters();
         };
 
-        const debouncedSearch = Utils.debounce(() => this.search(), 300);
+        const debouncedSearch = this._debouncedSearch;
 
         ["scoreMin", "scoreMax", "comparisonsMin", "comparisonsMax"].forEach((id) => {
             const el = this.els[id];
@@ -426,19 +190,6 @@ class GalleryView {
         this.els.sortFilter?.addEventListener("change", () => {
             this.saveFilters(); this.search();
         });
-        this.els.searchGroups?.addEventListener("input", (event) => {
-            this.saveFilters();
-            if (event.target.type !== "range") {
-                debouncedSearch();
-            }
-        });
-        this.els.searchGroups?.addEventListener("change", () => {
-            this.saveFilters(); debouncedSearch();
-        });
-        this.els.addSearchGroup?.addEventListener("click", () => {
-            this.addGroup();
-            this.saveFilters();
-        });
         this.els.galleryCommonBtn?.addEventListener("click", () => this.showCommonProperties());
         this.els.commonClose?.addEventListener("click", () => this.closeCommonProperties());
         this.els.commonPanel?.addEventListener("click", (e) => {
@@ -447,6 +198,14 @@ class GalleryView {
 
         if (this.els.modalClose) {
             this.els.modalClose.onclick = () => this.closeModal();
+        }
+        if (this.els.modalFilename) {
+            this.els.modalFilename.onclick = () => {
+                const filename = this.els.modalFilename.textContent.trim();
+                if (filename) {
+                    this.addParameterToSearch("filename", filename, 1, 1.5);
+                }
+            };
         }
         if (this.els.modalPrev) {
             this.els.modalPrev.onclick = (e) => {
@@ -502,6 +261,23 @@ class GalleryView {
         galleryLogger.info("Initializing GalleryView...");
         window.galleryView = this;
         this.cacheElements();
+        this.searchGroups = new GallerySearchGroups(this.els.searchGroups, this.els.addSearchGroup, {
+            onInput: (isRange) => {
+                this.saveFilters();
+                if (!isRange) {
+                    this._debouncedSearch();
+                }
+            },
+            onChange: () => {
+                this.saveFilters();
+                this._debouncedSearch();
+            },
+            onStructural: () => {
+                this.saveFilters();
+                this.search();
+            },
+            onSaveOnly: () => this.saveFilters(),
+        });
         this.loadFilters();
         this.attachEventListeners();
         this.setupInfiniteScroll();
@@ -509,6 +285,7 @@ class GalleryView {
     }
 
     destroy() {
+        this.searchGroups?.destroy();
         if (this._onKeyDown) {
             document.removeEventListener("keydown", this._onKeyDown);
             this._onKeyDown = null;
@@ -555,10 +332,7 @@ class GalleryView {
                         : filters.tags
                             ? [{ connector: "and", terms: [{ kind: "prompt", term: filters.tags }] }]
                             : [];
-                for (const group of savedGroups) {
-                    this.addGroup(group);
-                }
-                this.updateConnectors();
+                this.searchGroups.setGroups(savedGroups);
 
                 // Update displays
                 if (this.els.scoreDisplay) {
@@ -581,7 +355,7 @@ class GalleryView {
             comparisonsMin: this.els.comparisonsMin?.value,
             comparisonsMax: this.els.comparisonsMax?.value,
             sort: this.els.sortFilter?.value,
-            groups: this.groupsAsFilters(),
+            groups: this.searchGroups.readGroupsForStorage(),
         };
         localStorage.setItem("gallery_filters", JSON.stringify(filters));
     }
@@ -602,7 +376,23 @@ class GalleryView {
         }
     }
 
+    clearSelections() {
+        this.commonSelection = [];
+        this.selectedImages = [];
+        this.closeCommonProperties();
+        this.updateCommonButton();
+        document.querySelectorAll(".common-select").forEach((button) => {
+            button.textContent = "+";
+            button.classList.remove("bg-cyan-600");
+        });
+        if (this.els.modal && !this.els.modal.classList.contains("hidden")) {
+            this.closeModal();
+        }
+        this.updateSelectionUI();
+    }
+
     async search() {
+        this.clearSelections();
         this.currentPage = 1;
         this.allImages = [];
         this.els.galleryGrid.innerHTML = "";
@@ -630,7 +420,7 @@ class GalleryView {
                 comparisonsMin: parseInt(this.els.comparisonsMin.value),
                 comparisonsMax: parseInt(this.els.comparisonsMax.value) === UNLIMITED_COMPARISONS ? NO_COMPARISON_LIMIT : parseInt(this.els.comparisonsMax.value),
                 sort: this.els.sortFilter.value,
-                groups: this.groupsAsFilters(),
+                groups: this.searchGroups.readGroupsForQuery(),
             };
 
             const result = await this._getGalleryImages(this.currentPage, this.perPage, filters);
@@ -697,38 +487,112 @@ class GalleryView {
         }
     }
 
+    _parameterChip(item) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `min-h-[36px] bg-white/5 border rounded px-2 py-1 text-left ${item.partial ? "border-gray-500/60 text-gray-300" : "border-emerald-500/60 text-gray-100"}`;
+        chip.textContent = `${item.type}: ${item.name} [${Number(item.min_weight).toFixed(1)}-${Number(item.max_weight).toFixed(1)}]`;
+        chip.title = item.partial ? "Partial prompt overlap — click to add to search" : "Click to add to search";
+        chip.onclick = () => this.addParameterToSearch(item.type, item.name, item.min_weight, item.max_weight);
+        return chip;
+    }
+
+    _metadataChip(label) {
+        const chip = document.createElement("span");
+        chip.className = "bg-white/5 border border-white/10 rounded px-2 py-1 text-gray-200";
+        chip.textContent = label;
+        return chip;
+    }
+
+    _appendChipSection(content, title, chips) {
+        const box = document.createElement("div");
+        const heading = document.createElement("div");
+        heading.className = "text-[10px] uppercase tracking-widest text-purple-400 font-bold mb-2";
+        heading.textContent = title;
+        box.appendChild(heading);
+        const body = document.createElement("div");
+        body.className = "flex flex-wrap gap-2";
+        for (const chip of chips) {
+            body.appendChild(chip);
+        }
+        if (!chips.length) {
+            const empty = document.createElement("div");
+            empty.className = "text-gray-500 italic";
+            empty.textContent = "none";
+            body.appendChild(empty);
+        }
+        box.appendChild(body);
+        content.appendChild(box);
+    }
+
     renderCommonProperties(result) {
         const content = this.els.commonContent;
         if (!content) return;
         content.replaceChildren();
-        const section = (title, values) => {
-            const box = document.createElement("div");
-            const heading = document.createElement("div");
-            heading.className = "text-[10px] uppercase tracking-widest text-purple-400 font-bold mb-2";
-            heading.textContent = title;
-            box.appendChild(heading);
-            const body = document.createElement("div");
-            body.className = "flex flex-wrap gap-2";
-            for (const value of values) {
-                const chip = document.createElement("span");
-                chip.className = "bg-white/5 border border-white/10 rounded px-2 py-1 text-gray-200";
-                chip.textContent = value;
-                body.appendChild(chip);
+        this._appendChipSection(
+            content,
+            `Shared parameters (${result.files} images)`,
+            (result.parameters || []).map((item) => this._parameterChip(item))
+        );
+        this._appendChipSection(
+            content,
+            "Shared metadata",
+            Object.entries(result.metadata || {}).map(([key, value]) => this._metadataChip(`${key}: ${value}`))
+        );
+    }
+
+    async _getImageInfo(filename) {
+        return api._get(`/gallery/image/${encodeURIComponent(filename)}`);
+    }
+
+    async loadImageParameters(filename) {
+        const content = this.els.modalParametersContent;
+        const wrap = this.els.modalParameters;
+        if (!content || !wrap) return;
+        wrap.classList.add("hidden");
+        content.replaceChildren();
+        try {
+            const result = await this._getImageInfo(filename);
+            if (this.els.modalFilename?.textContent !== filename) {
+                return;
             }
-            if (!values.length) {
-                const empty = document.createElement("div");
-                empty.className = "text-gray-500 italic";
-                empty.textContent = "none";
-                body.appendChild(empty);
-            }
-            box.appendChild(body);
-            content.appendChild(box);
-        };
-        section(`Shared parameters (${result.files} images)`, (result.parameters || []).map((p) => {
-            const item = p;
-            return `${item.type}: ${item.name} [${Number(item.min_weight).toFixed(1)}-${Number(item.max_weight).toFixed(1)}]`;
-        }));
-        section("Shared metadata", Object.entries(result.metadata || {}).map(([key, value]) => `${key}: ${value}`));
+            content.replaceChildren();
+            this._appendChipSection(
+                content,
+                "Parameters",
+                (result.parameters || []).map((item) => this._parameterChip(item))
+            );
+            this._appendChipSection(
+                content,
+                "Metadata",
+                Object.entries(result.metadata || {}).map(([key, value]) => this._metadataChip(`${key}: ${value}`))
+            );
+            wrap.classList.remove("hidden");
+        } catch (e) {
+            wrap.classList.add("hidden");
+            galleryLogger.error("Image parameters failed", e);
+        }
+    }
+
+    addParameterToSearch(kind, name, minWeight, maxWeight) {
+        this.closeModal();
+        this.closeCommonProperties();
+        const group = this.searchGroups.addGroup({
+            connector: "and",
+            terms: [{
+                kind,
+                term: name,
+                min_weight: Number(minWeight),
+                max_weight: Number(maxWeight),
+                limit_weight: false,
+                connector: "and",
+                negate: false,
+                enabled: true,
+            }],
+        });
+        this.saveFilters();
+        this.search();
+        group?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
     updateCount(total) {
@@ -758,6 +622,10 @@ class GalleryView {
             `;
             const selectButton = item.querySelector(".common-select");
             selectButton.dataset.filename = img.filename;
+            if (this.commonSelection.includes(img.filename)) {
+                selectButton.textContent = "✓";
+                selectButton.classList.add("bg-cyan-600");
+            }
             selectButton.onclick = (e) => {
                 e.stopPropagation();
                 this.toggleCommonSelection(img.filename, selectButton);
@@ -801,6 +669,7 @@ class GalleryView {
         document.body.style.overflow = "hidden";
 
         this.updateSelectionUI();
+        this.loadImageParameters(img.filename);
         this.loadHistory(img.filename);
     }
 

@@ -23,7 +23,7 @@ All other behavior is in service of that goal. Visual analysis, galleries, graph
 - Preserve comparison history and reproducible ranking state.
 - Support analysis, visualization, training, and model-assisted inspection.
 - Keep domain behavior testable independently from Flask, ComfyUI, SQLite, and filesystem implementations.
-- Keep runtime use local and offline except for explicit model downloads.
+- Keep runtime use local; user data must not leave the machine.
 
 ## Functionality
 

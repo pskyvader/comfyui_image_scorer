@@ -620,6 +620,77 @@ def test_common_properties_returns_shared_metadata_and_parameters(
     assert ("lora", "loraA") not in names
     assert metadata["steps"] == 20
     assert metadata["sampler"] == "euler"
+    assert all(item["partial"] is False for item in parameters)
+
+
+def test_common_properties_reports_partial_prompt_overlap(
+    tmp_path: Path,
+) -> None:
+    tier = tmp_path / "scored_0.5"
+    for filename, prompt in (
+        ("a.png", "(woman in red dress:1.2), forest"),
+        ("b.png", "(woman in red hat:1.1), forest"),
+    ):
+        _write_ranked(
+            tier,
+            filename,
+            {
+                "score": 0.5,
+                "positive_prompt": prompt,
+                "custom_text": {"model": "modelX", "steps": 20},
+            },
+        )
+
+    harness = _harness(tmp_path)
+    harness.pairing_processor.rebuild_database_from_ranked()
+
+    result = harness.pairing_processor.describe_common_properties(["a.png", "b.png"])
+
+    parameters = cast(list[dict[str, object]], result["parameters"])
+    by_name = {(item["type"], item["name"]): item for item in parameters}
+    partial = by_name[("prompt", "woman in red")]
+    assert partial["partial"] is True
+    assert partial["min_weight"] == 1.1
+    assert partial["max_weight"] == 1.2
+    assert by_name[("prompt", "forest")]["partial"] is False
+    assert by_name[("model", "modelX")]["partial"] is False
+
+
+def test_describe_image_properties_returns_parameters_and_metadata(
+    tmp_path: Path,
+) -> None:
+    tier = tmp_path / "scored_0.5"
+    _write_ranked(
+        tier,
+        "a.png",
+        {
+            "score": 0.5,
+            "positive_prompt": "(person:1.2), forest",
+            "custom_text": {
+                "model": "modelX",
+                "steps": 20,
+                "sampler": "euler",
+                "loras": [{"name": "loraA", "weight": 0.8}],
+            },
+        },
+    )
+
+    harness = _harness(tmp_path)
+    harness.pairing_processor.rebuild_database_from_ranked()
+
+    result = harness.pairing_processor.describe_image_properties("a.png")
+
+    parameters = cast(list[dict[str, object]], result["parameters"])
+    links = {
+        (item["type"], item["name"]): (item["min_weight"], item["max_weight"], item["partial"])
+        for item in parameters
+    }
+    assert links[("prompt", "person")] == (1.2, 1.2, False)
+    assert links[("model", "modelX")] == (1.0, 1.0, False)
+    assert links[("lora", "loraA")] == (0.8, 0.8, False)
+    metadata = cast(dict[str, object], result["metadata"])
+    assert metadata["steps"] == 20
+    assert metadata["sampler"] == "euler"
 
 
 def test_rebuild_database_from_ranked_is_deterministic(tmp_path: Path) -> None:

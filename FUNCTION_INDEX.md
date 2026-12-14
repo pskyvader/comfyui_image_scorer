@@ -66,6 +66,7 @@ are implementation details.
 | `application/services/pairing_processor.py` | `PairingProcessor` | Ranked-file processing, rebuild, metadata sync, and rating replay service. |
 | `application/services/pairing_processor.py` | `PairingProcessor.get_fast_total_count` | Counts candidate images with an application-owned `os.walk`/`Path.resolve` scan of the source tree; no port call. |
 | `application/services/pairing_processor.py` | `PairingProcessor.index_image_parameters` | Flattens companion metadata, parses prompt terms, one model and the weighted `loras` list (or a single flat LoRA) through the vector aliases, and stores them through the parameter port; called only on import and rebuild. |
+| `application/services/pairing_processor.py` | `PairingProcessor.describe_image_properties`, `PairingProcessor.describe_common_properties` | Per-image indexed parameters plus companion metadata fields; the common variant intersects exact parameters across images and merges maximal partial prompt overlaps flagged `partial`. |
 | `application/services/pairing_processor.py` | `PairingProcessor.process_next_batch` | Selects one candidate batch with an application-owned `os.walk` and `os.path.getmtime` ordering; each inserted image stores that source file mtime as `added_at`. Candidate reads, writes, and moves use core IO/filesystem operations; ranked-path calls stay on `FilePort`. |
 | `application/services/pairing_processor.py` | `PairingProcessor.process_image_file` | Moves one image and its JSON into the ranked tree; reads, writes, moves, and duplicate-image deletion use core IO/filesystem operations, while ranked-path computation stays on `FilePort`. Only the duplicate size check is read locally. |
 | `application/services/pairing_processor.py` | `PairingProcessor.reorganize_folder_structure` | Detects loose tier files with an application-owned `Path.glob`/`os.listdir`/`Path.is_dir` scan; JSON reads, directory creation, and moves use core IO/filesystem operations, while tier-path computation stays on `FilePort`. |
@@ -207,7 +208,7 @@ are implementation details.
 | `domain/graph/tests/__init__.py` | Graph test package marker. |
 | `domain/graph/tests/test_chain_manager.py` | Chain-manager behavior tests, including the transitive better/worse reach counts and cascade score/range behavior. |
 | `domain/vectors/__init__.py` | Vector package exports. |
-| `domain/vectors/terms.py` | Prompt and term extraction structures. |
+| `domain/vectors/terms.py` | Prompt and term extraction structures, plus `common_prompt_partials`: maximal prompt substrings (min `COMMON_PARTIAL_MIN_LENGTH` chars) shared by every image with weight ranges, excluding exact shared terms and stopword/single-character fragments. |
 | `domain/vectors/helpers.py` | Vector helper functions. `flatten_entry` merges `custom_text` fields with top-level keys (top-level wins) and is shared by `get_value_from_entry` and gallery parameter indexing. |
 | `domain/vectors/number_vector.py` | Scalar numeric vector implementations. |
 | `domain/vectors/keypoint_vector.py` | Keypoint vector implementation. |
@@ -217,7 +218,7 @@ are implementation details.
 | `domain/vectors/embedding_vector.py` | Embedding vector implementation. |
 | `domain/vectors/image_vector.py` | Image vector base and processing behavior; calls the loaded vision model directly and reads its device from the model. |
 | `domain/vectors/tests/__init__.py` | Vector test package marker. |
-| `domain/vectors/tests/test_terms.py` | Term extraction tests. |
+| `domain/vectors/tests/test_terms.py` | Term extraction tests, plus common-partial coverage: shared phrases, sub-word matches, three-image intersection, exact/stopword exclusion, and weight ranges. |
 | `domain/analysis/mediapipe_analysis.py` | Face and pose analysis through MediaPipe. |
 | `domain/analysis/attribute_analysis.py` | Age, gender, race, and NSFW model analysis; calls the loaded attribute models directly and reads their device from the model. |
 | `domain/analysis/__init__.py` | Analysis package marker. |
@@ -318,11 +319,11 @@ are implementation details.
 | `adapters/server/endpoints/build.py` | Build HTTP endpoints. |
 | `adapters/server/endpoints/files.py` | File-management HTTP endpoints. |
 | `adapters/server/endpoints/comparison.py` | Comparison HTTP endpoints. `POST /api/ranking/skip` keeps the named filename in the recent-images deque and, when `free_filename` is supplied, removes that counterpart so it can be paired immediately. |
-| `adapters/server/endpoints/gallery.py` | Gallery HTTP endpoints. Filtering, search, sorting, and pagination are served by `GET /api/gallery/images`, whose `score_type` parameter selects the public, trueskill, or position score form for filtering, sorting, and the returned `score`; the same form drives opponent scores in `GET /api/gallery/history`. The `sort` parameter accepts `score_asc`/`score_desc`, `comparisons_asc`/`comparisons_desc`, and `added_asc`/`added_desc` (stored `added_at` file mtime, newest or oldest added). A `filters` JSON query parameter carries grouped weighted terms; AND binds tighter than OR both within each group and between groups, and legacy flat `terms` are accepted. `GET /api/gallery/options` supplies model/LoRA/prompt options, and `POST /api/gallery/common` reports properties shared by two or more selected images. Legacy comma-separated `tags` and `search_mode` still work. |
+| `adapters/server/endpoints/gallery.py` | Gallery HTTP endpoints. Filtering, search, sorting, and pagination are served by `GET /api/gallery/images`, whose `score_type` parameter selects the public, trueskill, or position score form for filtering, sorting, and the returned `score`; the same form drives opponent scores in `GET /api/gallery/history`. The `sort` parameter accepts `score_asc`/`score_desc`, `comparisons_asc`/`comparisons_desc`, and `added_asc`/`added_desc` (stored `added_at` file mtime, newest or oldest added). A `filters` JSON query parameter carries grouped weighted terms (prompt, model, LoRA, and filename kinds; filename matches node filenames by substring and ignores weights; null weight bounds mean the term matches at every weight, a range applies only when both bounds are given); AND binds tighter than OR both within each group and between groups, and legacy flat `terms` are accepted. `GET /api/gallery/options` supplies all matching prompt/model/LoRA/filename options without a result cap, `GET /api/gallery/image/<filename>` adds the image's indexed parameters and metadata fields, and `POST /api/gallery/common` reports properties shared by two or more selected images, with inexact prompt overlaps flagged `partial`. Legacy comma-separated `tags` and `search_mode` still work. |
 | `adapters/server/endpoints/maps.py` | Map HTTP endpoints. |
 | `adapters/server/tests/test_compressed_image.py` | Compressed-image adapter tests. |
 | `adapters/server/tests/test_ranking_skip.py` | Skip-endpoint tests for keeping one filename in the recent cache and freeing its paired filename. |
-| `adapters/server/tests/test_gallery_search.py` | Structured gallery search tests: weighted ranges, AND/OR grouping, forced model OR, the `filters` payload contract and the options endpoint. |
+| `adapters/server/tests/test_gallery_search.py` | Structured gallery search tests: weighted ranges, AND/OR grouping, forced model OR, the `filters` payload contract, filename substring/negated search, uncapped options, filename options, and the image endpoint's parameters/metadata. |
 | `infrastructure/persistence/tests/test_parameters_repository.py` | Parameter upsert, replacement, lookup and option-listing tests. |
 | `adapters/server/tests/__init__.py` | Server test package marker. |
 | `adapters/comfyui/__init__.py` | ComfyUI node exports. |
@@ -359,7 +360,8 @@ are implementation details.
 | `adapters/frontend/database/database.js` | Database page behavior. Extends `SectionView`. |
 | `adapters/frontend/gallery/gallery.css` | Gallery page styles. |
 | `adapters/frontend/gallery/gallery.html` | Gallery page markup. |
-| `adapters/frontend/gallery/gallery.js` | Gallery page behavior. Score-type filtering/sorting, grouped weighted search with explicit AND-over-OR precedence, per-card selection of 2+ images with a common-properties panel, and the shared Compare Selected bridge. |
+| `adapters/frontend/gallery/gallery.js` | Gallery page behavior. Score-type filtering/sorting, per-card selection of 2+ images with a common-properties panel, detail-view parameters with click-to-search, selection clearing on every new search, and the shared Compare Selected bridge. Search-group editing is delegated to `search.js`. |
+| `adapters/frontend/gallery/search.js` | `GallerySearchGroups`: grouped prompt/model/LoRA/filename term editor owned by `GalleryView` through save/search callbacks. Owns storage-vs-query reads (enable checkboxes, collapsed groups, opt-in weight limits where null query weights match every weight), compact contextual term rows (separate drag handle and enable checkbox, Join hidden on first items, NOT button, Limit checkbox with sliders only shown when limiting), term option loading, connectors, and SortableJS drag reordering of terms (within and between groups) and groups. |
 | `adapters/frontend/graph/graph.css` | Graph section styles. |
 | `adapters/frontend/graph/graph.html` | Graph section markup: filters, physics, visibility, toolbar, viewport and stats. |
 | `adapters/frontend/graph/vendor/three.min.js` | Locally vendored Three.js r128 used for batched point/line drawing. |
